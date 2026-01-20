@@ -1,7 +1,8 @@
 const product_controller = require("../controller/product.controller");
 const JWT_SECRET = process.env.JWT_SECRET;
 const jwt = require("jsonwebtoken");
-const upload = require("../util/middleware/upload");
+// const upload = require("../util/middleware/upload");
+const uploadProducts = require("../util/middleware/upload");
 
 function verifyToken(req, res, next) {
   const authHeader = req.headers["authorization"];
@@ -23,18 +24,18 @@ function verifyToken(req, res, next) {
 }
 const product = (app) => {
   app.get("/api/product", product_controller.getall);
+  app.get("/api/all-product", product_controller.getallProduct);
   app.get("/api/productPublice", product_controller.getall);
   app.get("/api/oneProduct/:id", product_controller.getOne);
-  app.post("/api/product", upload, product_controller.create);
+  app.post("/api/product", uploadProducts, product_controller.create);
   app.post(
-    "/api/cutStrokProduct"
-    ,
-    upload,
-    product_controller.cutStockProduct
+    "/api/cutStrokProduct",
+    uploadProducts,
+    product_controller.cutStockProduct,
   );
   app.post("/api/orderProducts", product_controller.createOrder);
   app.post("/api/diamond", product_controller.createDiamond);
-  app.put("/api/product/:id", upload, product_controller.update);
+  app.put("/api/product/:id", uploadProducts, product_controller.update);
   app.delete("/api/product/:id", product_controller.remove);
   app.get("/api/search", product_controller.search);
 };

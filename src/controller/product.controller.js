@@ -1,6 +1,8 @@
 const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
+
+const sharp = require("sharp");
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
   if (!order || !products || !invoice) {
@@ -15,7 +17,7 @@ const createOrder = async (req, res) => {
     // Insert order
     const [orderResult] = await connection.query(
       "INSERT INTO orders (customer_name, phone, address, created_at) VALUES (?, ?, ?, NOW())",
-      [order.customer_name, order.phone, order.address]
+      [order.customer_name, order.phone, order.address],
     );
     const orderId = orderResult.insertId;
 
@@ -42,7 +44,7 @@ const createOrder = async (req, res) => {
           product.typeDiamond || null,
           product.unit_priceDiamond || null,
           product.totalPriceDiamond || null,
-        ]
+        ],
       );
 
       const orderDetailId = detailResult.insertId;
@@ -66,7 +68,7 @@ const createOrder = async (req, res) => {
               diamond.totalPriceDiamond || null,
               diamond.discountType || null,
               diamond.discountValue || null,
-            ]
+            ],
           );
         }
       }
@@ -90,7 +92,7 @@ const createOrder = async (req, res) => {
         invoice.feesDiscountType,
         invoice.feesDiscountValue,
         invoice.totalFeesPriceDiscount,
-      ]
+      ],
     );
 
     await connection.commit();
@@ -107,20 +109,8 @@ const createOrder = async (req, res) => {
 };
 
 const create = async (req, res) => {
-  const {
-    product_id,
-    product_name,
-    // qty,
-    weight,
-    // fees,
-    details,
-    // category_id,
-    // diamod_id,
-  } = req.body;
-  // const image = req.file ? req.file.path : null;
-  const image = req.file
-    ? `/uploads/products/${req.file.filename}`
-    : null;
+  const { product_id, product_name, weight, details, category_id } = req.body;
+  // const image = req.file ? `/uploads/products/${req.file.filename}` : null;
 
   if (!product_name) {
     return res.status(400).json({
@@ -138,26 +128,17 @@ const create = async (req, res) => {
     "SELECT * FROM products WHERE product_id = ? AND is_deleted = FALSE";
   const insertProductSql = `
   INSERT INTO products
-  (product_id, product_name, weight, image, details, is_deleted)
-  VALUES ( ?, ?, ?, ?, ?, ?)
+  (product_id, product_name, weight, image, details,category_id, is_deleted)
+  VALUES ( ?, ?, ?, ?, ?, ?, ?)
 `;
-
-  const params = [
-    product_id,
-    product_name,
-    weight,
-    image,
-    details,
-    0, // is_deleted
-  ];
-
   let connection;
+  let image = null;
+
   try {
     connection = await db.getConnection();
 
     if (product_id && product_id.trim() !== "") {
       const [rows] = await connection.query(checkProductSql, [product_id]);
-
       if (rows.length > 0) {
         return res.status(201).json({
           status: "success",
@@ -166,7 +147,33 @@ const create = async (req, res) => {
         });
       }
     }
+    // 2️⃣ Process & compress image
+    if (req.file) {
+      const uploadDir = path.join(__dirname, "../../uploads/products");
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
 
+      const filename =
+        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+      const outputPath = path.join(uploadDir, filename);
+
+      await sharp(req.file.buffer)
+        .resize({ width: 800 }) // resize
+        .jpeg({ quality: 70 }) // compress
+        .toFile(outputPath);
+
+      image = `/uploads/products/${filename}`;
+    }
+    const params = [
+      product_id,
+      product_name,
+      weight,
+      image,
+      details,
+      category_id,
+      0, // is_deleted
+    ];
     const [result] = await connection.query(insertProductSql, params);
     res.status(201).json({
       status: "success",
@@ -178,7 +185,7 @@ const create = async (req, res) => {
         weight,
         image,
         details,
-
+        category_id,
       },
     });
   } catch (error) {
@@ -202,7 +209,7 @@ const createDiamond = async (req, res) => {
     // Insert new diamond
     const [result] = await connection.query(
       "INSERT INTO diamonds (weight, qty, size, type, unit_price, product_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [weight, qty, size, type, unit_price, product_id]
+      [weight, qty, size, type, unit_price, product_id],
     );
 
     const insertedId = result.insertId; // Get the last inserted ID
@@ -210,7 +217,7 @@ const createDiamond = async (req, res) => {
     // Fetch the newly inserted diamond
     const [newDiamond] = await connection.query(
       "SELECT * FROM diamonds WHERE id = ?",
-      [insertedId]
+      [insertedId],
     );
 
     res.status(201).json({
@@ -271,10 +278,10 @@ const cutStockProduct = async (req, res) => {
 
 const getall = async (req, res) => {
   const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 8; // Default to 8 items per page
+  const limit = parseInt(req.query.limit) || 30; // Default to 8 items per page
   const offset = (page - 1) * limit;
 
-  const { product_name, product_id, max_price, min_price } = req.query;
+  const { product_name, product_id, category_id } = req.query;
 
   const deleteInvalidProductsSql =
     "UPDATE products SET is_deleted = TRUE WHERE qty <= 0";
@@ -306,15 +313,9 @@ const getall = async (req, res) => {
       conditions.push("product_id = ?");
       params.push(product_id);
     }
-
-    if (max_price) {
-      conditions.push("price <= ?");
-      params.push(max_price);
-    }
-
-    if (min_price) {
-      conditions.push("price >= ?");
-      params.push(min_price);
+    if (category_id) {
+      conditions.push("category_id = ?");
+      params.push(category_id);
     }
 
     // Add conditions to the base SQL query
@@ -339,7 +340,98 @@ const getall = async (req, res) => {
     // 5. Fetch total count of valid products with conditions (no pagination)
     const [[countResult]] = await connection.query(
       countProductsWithConditionsSql,
-      params.slice(0, -2) // Exclude limit and offset for the count query
+      params.slice(0, -2), // Exclude limit and offset for the count query
+    );
+    const totalItems = countResult.total;
+    const totalPages = Math.ceil(totalItems / limit);
+
+    // Respond with data, pagination info, and alert info
+    res.json({
+      data: rows,
+      pagination: {
+        currentPage: page,
+        totalPages: totalPages,
+        totalItems: totalItems,
+        itemsPerPage: limit,
+      },
+    });
+  } catch (error) {
+    console.error("Error in getall:", error);
+    res.status(500).json({
+      Error: true,
+      message: error.message,
+    });
+  } finally {
+    if (connection) {
+      connection.release(); // Release the connection back to the pool
+    }
+  }
+};
+const getallProduct = async (req, res) => {
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 30; // Default to 8 items per page
+  const offset = (page - 1) * limit;
+
+  const { product_name, product_id, category_id } = req.query;
+
+  const deleteInvalidProductsSql =
+    "UPDATE products SET is_deleted = TRUE WHERE qty <= 0";
+  const baseSelectProductsSql =
+    "SELECT * FROM products WHERE is_deleted = FALSE";
+  const countProductsSql =
+    "SELECT COUNT(*) AS total FROM products WHERE is_deleted = FALSE";
+  const insertAlertSql =
+    "INSERT INTO alerts (product_id, message) VALUES (?, ?)";
+
+  let connection;
+
+  try {
+    connection = await db.getConnection(); // Get connection from the pool
+
+    // 1. Update invalid products
+    await connection.query(deleteInvalidProductsSql);
+
+    // 2. Build dynamic WHERE conditions
+    const conditions = [];
+    const params = [];
+
+    if (product_name) {
+      conditions.push("product_name LIKE ?");
+      params.push(`%${product_name}%`);
+    }
+
+    if (product_id) {
+      conditions.push("product_id = ?");
+      params.push(product_id);
+    }
+    if (category_id) {
+      conditions.push("category_id = ?");
+      params.push(category_id);
+    }
+
+    // Add conditions to the base SQL query
+    let selectProductsSql = baseSelectProductsSql;
+    let countProductsWithConditionsSql = countProductsSql;
+
+    if (conditions.length > 0) {
+      const whereClause = conditions.join(" AND ");
+      selectProductsSql += ` AND ${whereClause}`;
+      countProductsWithConditionsSql += ` AND ${whereClause}`;
+    }
+
+    // Add pagination to the query for product selection
+    selectProductsSql += " ORDER BY id DESC LIMIT ? OFFSET ?";
+    params.push(limit, offset);
+
+    // 3. Fetch products with pagination
+    const [rows] = await connection.query(selectProductsSql, params);
+
+    // 4. Generate and insert alert messages for low-stock products
+
+    // 5. Fetch total count of valid products with conditions (no pagination)
+    const [[countResult]] = await connection.query(
+      countProductsWithConditionsSql,
+      params.slice(0, -2), // Exclude limit and offset for the count query
     );
     const totalItems = countResult.total;
     const totalPages = Math.ceil(totalItems / limit);
@@ -422,7 +514,11 @@ const getallPublic = async (req, res) => {
     const selectSql = `${baseSelectProductsSql} ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
     const countSql = `${countProductsSql} ${whereClause}`;
 
-    const [rows] = await connection.query(selectSql, [...params, limit, offset]);
+    const [rows] = await connection.query(selectSql, [
+      ...params,
+      limit,
+      offset,
+    ]);
     const [[countResult]] = await connection.query(countSql, params);
 
     // 4. Low stock alerts
@@ -464,7 +560,6 @@ const getallPublic = async (req, res) => {
   }
 };
 
-
 const getOne = async (req, res) => {
   const { id } = req.params;
 
@@ -505,10 +600,8 @@ const getOne = async (req, res) => {
 
 const update = async (req, res) => {
   const { id } = req.params;
-  const { product_id, product_name, weight, details } = req.body;
-  const newImage = req.file
-    ? `/uploads/products/${req.file.filename}`
-    : null;
+  const { product_id, product_name, weight, details, category_id } = req.body;
+  // const newImage = req.file ? `/uploads/products/${req.file.filename}` : null;
 
   if (!product_name && !weight && !newImage) {
     return res.status(400).json({
@@ -518,13 +611,14 @@ const update = async (req, res) => {
   }
 
   let connection;
+  let newImage = null;
   try {
     connection = await db.getConnection();
 
     // 1️⃣ Get current image path from DB
     const [rows] = await connection.query(
       "SELECT image FROM products WHERE id = ? AND is_deleted = FALSE",
-      [id]
+      [id],
     );
 
     if (rows.length === 0) {
@@ -536,6 +630,24 @@ const update = async (req, res) => {
 
     const oldImage = rows[0].image; // e.g., /uploads/products/old.jpg
 
+    // 2️⃣ Compress & save new image (if uploaded)
+    if (req.file) {
+      const uploadDir = path.join(__dirname, "../../uploads/products");
+      if (!fs.existsSync(uploadDir)) {
+        fs.mkdirSync(uploadDir, { recursive: true });
+      }
+
+      const filename =
+        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+      const outputPath = path.join(uploadDir, filename);
+
+      await sharp(req.file.buffer)
+        .resize({ width: 800 })
+        .jpeg({ quality: 70 })
+        .toFile(outputPath);
+
+      newImage = `/uploads/products/${filename}`;
+    }
     // 2️⃣ Prepare updates
     const updates = [];
     const params = [];
@@ -562,6 +674,10 @@ const update = async (req, res) => {
       updates.push("details = ?");
       params.push(details);
     }
+    if (category_id) {
+      updates.push("category_id = ?");
+      params.push(category_id);
+    }
 
     if (newImage) {
       updates.push("image = ?");
@@ -573,7 +689,7 @@ const update = async (req, res) => {
     params.push(0);
 
     const sql = `UPDATE products SET ${updates.join(
-      ", "
+      ", ",
     )} WHERE id = ? AND is_deleted = FALSE`;
     params.push(id);
 
@@ -601,7 +717,14 @@ const update = async (req, res) => {
 
     res.status(200).json({
       message: "Product updated successfully.",
-      data: { id, product_name, weight, image: newImage || oldImage, details },
+      data: {
+        id,
+        product_name,
+        weight,
+        image: newImage || oldImage,
+        details,
+        category_id,
+      },
     });
   } catch (error) {
     console.error("Error in update function:", error);
@@ -611,9 +734,6 @@ const update = async (req, res) => {
   }
 };
 
-
-
-
 const remove = async (req, res) => {
   const { id } = req.params;
 
@@ -622,9 +742,14 @@ const remove = async (req, res) => {
     connection = await db.getConnection();
 
     // 1️⃣ Get the product's image path
-    const [rows] = await connection.query("SELECT image FROM products WHERE id = ?", [id]);
+    const [rows] = await connection.query(
+      "SELECT image FROM products WHERE id = ?",
+      [id],
+    );
     if (rows.length === 0) {
-      return res.status(404).json({ Error: true, message: "Product not found." });
+      return res
+        .status(404)
+        .json({ Error: true, message: "Product not found." });
     }
 
     const imagePath = rows[0].image; // e.g., /uploads/products/xxx.jpg
@@ -632,7 +757,7 @@ const remove = async (req, res) => {
     // 2️⃣ Mark product as deleted
     const [result] = await connection.query(
       "UPDATE products SET is_deleted = TRUE WHERE id = ?",
-      [id]
+      [id],
     );
 
     if (result.affectedRows === 0) {
@@ -665,7 +790,6 @@ const remove = async (req, res) => {
     if (connection) connection.release();
   }
 };
-
 
 const search = async (req, res) => {
   const { name, minPrice, maxPrice } = req.query;
@@ -735,4 +859,5 @@ module.exports = {
   getallPublic,
   createDiamond,
   createOrder,
+  getallProduct,
 };
