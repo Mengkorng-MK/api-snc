@@ -13,12 +13,10 @@ function verifyToken(req, res, next) {
   if (!token) {
     return res.status(403).json({ error: "Token format invalid." });
   }
-
   jwt.verify(token, JWT_SECRET, (err, decoded) => {
     if (err) {
       return res.status(401).json({ error: "Invalid token." });
     }
-
     req.user = decoded;
     next();
   });
@@ -26,7 +24,6 @@ function verifyToken(req, res, next) {
 const product = (app) => {
   app.get("/api/product", product_controller.getall);
   app.get("/api/productPublice", product_controller.getall);
-  // app.get("/api/product/:id", product_controller.getOne);
   app.get("/api/oneProduct/:id", product_controller.getOne);
   app.post("/api/product", upload, product_controller.create);
   app.post(

@@ -1,89 +1,14 @@
 const db = require("../util/db");
-// const createOrder = async (req, res) => {
-//   const { order, products, invoice } = req.body;
-
-//   if (!order || !products || !invoice) {
-//     return res
-//       .status(400)
-//       .json({ message: "Order, products, and invoice data are required." });
-//   }
-
-//   const connection = await db.getConnection();
-
-//   try {
-//     // Begin transaction
-//     await connection.beginTransaction();
-
-//     // Insert into `orders` table
-//     const [orderResult] = await connection.query(
-//       "INSERT INTO orders (customer_name, phone, address, created_at) VALUES (?, ?, ?, NOW())",
-//       [order.customer_name, order.phone, order.address]
-//     );
-//     const orderId = orderResult.insertId;
-
-//     // Insert into `order_details` table
-//     const orderDetailsPromises = products.map((product) =>
-//       connection.query(
-//         "INSERT INTO order_details (order_id, product_id, qty, weight, price, total_price, totalPrice_of_product, weightDiamond, qtyDiamond, sizeDiamond, typeDiamond, unit_priceDiamond, totalPriceDiamond) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-//         [
-//           orderId,
-//           product.product_id,
-//           product.qty,
-//           product.weight,
-//           product.price,
-//           product.total_price,
-//           product.totalPrice_of_product,
-//           product.weightDiamond || null, // Set to NULL if not available
-//           product.qtyDiamond || null,
-//           product.sizeDiamond || null,
-//           product.typeDiamond || null,
-//           product.unit_priceDiamond || null,
-//           product.totalPriceDiamond || null,
-//         ]
-//       )
-//     );
-
-//     await Promise.all(orderDetailsPromises);
-
-//     // Insert into `invoice` table
-//     await connection.query(
-//       "INSERT INTO invoice (order_id, deposit, lack_of_money, date_invoice, discount, discount_money, totalpayment) VALUES (?, ?, ?, ?, ?, ?, ?)",
-//       [
-//         orderId,
-//         invoice.deposit,
-//         invoice.lack_of_money,
-//         invoice.date_invoice,
-//         invoice.discount,
-//         invoice.discount_money,
-//         invoice.totalpayment,
-//       ]
-//     );
-
-//     // Commit transaction
-//     await connection.commit();
-//     res.status(201).json({ message: "Order created successfully!", orderId });
-//   } catch (error) {
-//     // Rollback transaction in case of error
-//     await connection.rollback();
-//     console.error(error);
-//     res
-//       .status(500)
-//       .json({ message: "An error occurred while creating the order." });
-//   } finally {
-//     connection.release();
-//   }
-// };
+const fs = require("fs");
+const path = require("path");
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
-
   if (!order || !products || !invoice) {
     return res
       .status(400)
       .json({ message: "Order, products, and invoice data are required." });
   }
-
   const connection = await db.getConnection();
-
   try {
     await connection.beginTransaction();
 
@@ -192,7 +117,10 @@ const create = async (req, res) => {
     // category_id,
     // diamod_id,
   } = req.body;
-  const image = req.file ? req.file.path : null;
+  // const image = req.file ? req.file.path : null;
+  const image = req.file
+    ? `/uploads/products/${req.file.filename}`
+    : null;
 
   if (!product_name) {
     return res.status(400).json({
@@ -574,100 +502,138 @@ const getOne = async (req, res) => {
 };
 
 // Update an existing product by ID
+
 const update = async (req, res) => {
   const { id } = req.params;
   const { product_id, product_name, weight, details } = req.body;
-  const image = req.file ? req.file.path : null;
+  const newImage = req.file
+    ? `/uploads/products/${req.file.filename}`
+    : null;
 
-  if (!product_name && !weight) {
+  if (!product_name && !weight && !newImage) {
     return res.status(400).json({
       Error: true,
       message: "At least one field is required to update.",
     });
   }
 
-  const updates = [];
-  const params = [];
-
-  // Helper: is valid input for numbers
-  const isValidNumber = (val) =>
-    val !== undefined && val !== null && val !== "" && !isNaN(val);
-
-  if (
-    product_name !== undefined &&
-    product_name !== null &&
-    product_name !== ""
-  ) {
-    updates.push("product_name = ?");
-    params.push(product_name);
-  }
-
-
-
-  if (product_id !== undefined && product_id !== null && product_id !== "") {
-    updates.push("product_id = ?");
-    params.push(product_id);
-  }
-
-  if (isValidNumber(weight)) {
-    updates.push("weight = ?");
-    params.push(Number(weight));
-  }
-
-
-
-  if (image) {
-    updates.push("image = ?");
-    params.push(image);
-  }
-
-  if (details !== undefined && details !== null) {
-    updates.push("details = ?");
-    params.push(details);
-  }
-  updates.push("is_deleted = ?");
-  params.push(0);
-
-  const sql = `UPDATE products SET ${updates.join(
-    ", "
-  )} WHERE id = ? AND is_deleted = FALSE`;
-  params.push(id);
-
   let connection;
   try {
     connection = await db.getConnection();
+
+    // 1️⃣ Get current image path from DB
+    const [rows] = await connection.query(
+      "SELECT image FROM products WHERE id = ? AND is_deleted = FALSE",
+      [id]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        Error: true,
+        message: `Product with ID ${id} not found or deleted.`,
+      });
+    }
+
+    const oldImage = rows[0].image; // e.g., /uploads/products/old.jpg
+
+    // 2️⃣ Prepare updates
+    const updates = [];
+    const params = [];
+
+    const isValidNumber = (val) =>
+      val !== undefined && val !== null && val !== "" && !isNaN(val);
+
+    if (product_name) {
+      updates.push("product_name = ?");
+      params.push(product_name);
+    }
+
+    if (product_id) {
+      updates.push("product_id = ?");
+      params.push(product_id);
+    }
+
+    if (isValidNumber(weight)) {
+      updates.push("weight = ?");
+      params.push(Number(weight));
+    }
+
+    if (details !== undefined && details !== null) {
+      updates.push("details = ?");
+      params.push(details);
+    }
+
+    if (newImage) {
+      updates.push("image = ?");
+      params.push(newImage);
+    }
+
+    // Ensure product is not marked deleted
+    updates.push("is_deleted = ?");
+    params.push(0);
+
+    const sql = `UPDATE products SET ${updates.join(
+      ", "
+    )} WHERE id = ? AND is_deleted = FALSE`;
+    params.push(id);
+
+    // 3️⃣ Execute update
     const [result] = await connection.query(sql, params);
 
     if (result.affectedRows === 0) {
       return res.status(404).json({
         Error: true,
-        message: `Product with ID ${id} not found or has been deleted.`,
+        message: `Product with ID ${id} not found or deleted.`,
+      });
+    }
+
+    // 4️⃣ Delete old image if a new one was uploaded
+    if (newImage && oldImage) {
+      const oldImagePath = path.join(__dirname, "../../", oldImage);
+      fs.unlink(oldImagePath, (err) => {
+        if (err) {
+          console.warn("⚠️ Could not delete old image:", err.message);
+        } else {
+          console.log("✅ Old image deleted:", oldImagePath);
+        }
       });
     }
 
     res.status(200).json({
       message: "Product updated successfully.",
-      data: { id, product_name, weight, image, details },
+      data: { id, product_name, weight, image: newImage || oldImage, details },
     });
   } catch (error) {
     console.error("Error in update function:", error);
-    res.status(500).json({
-      Error: true,
-      message: error.message,
-    });
+    res.status(500).json({ Error: true, message: error.message });
   } finally {
     if (connection) connection.release();
   }
 };
 
+
+
+
 const remove = async (req, res) => {
-  const sql = "UPDATE products SET is_deleted = TRUE WHERE id = ?";
   const { id } = req.params;
 
   let connection;
   try {
     connection = await db.getConnection();
-    const [result] = await connection.query(sql, [id]);
+
+    // 1️⃣ Get the product's image path
+    const [rows] = await connection.query("SELECT image FROM products WHERE id = ?", [id]);
+    if (rows.length === 0) {
+      return res.status(404).json({ Error: true, message: "Product not found." });
+    }
+
+    const imagePath = rows[0].image; // e.g., /uploads/products/xxx.jpg
+
+    // 2️⃣ Mark product as deleted
+    const [result] = await connection.query(
+      "UPDATE products SET is_deleted = TRUE WHERE id = ?",
+      [id]
+    );
 
     if (result.affectedRows === 0) {
       return res.status(404).json({
@@ -676,20 +642,30 @@ const remove = async (req, res) => {
       });
     }
 
+    // 3️⃣ Delete the image from local folder
+    if (imagePath) {
+      const fullPath = path.join(__dirname, "../../", imagePath); // adjust if needed
+      fs.unlink(fullPath, (err) => {
+        if (err) {
+          console.warn("⚠️ Could not delete image:", err.message);
+        } else {
+          console.log("✅ Image deleted:", fullPath);
+        }
+      });
+    }
+
     res.json({
-      message: "Product marked as deleted successfully.",
+      message: "Product marked as deleted and image removed successfully.",
       product_id: id,
     });
   } catch (error) {
     console.error("Error in remove function:", error);
-    res.status(500).json({
-      Error: true,
-      message: error.message,
-    });
+    res.status(500).json({ Error: true, message: error.message });
   } finally {
     if (connection) connection.release();
   }
 };
+
 
 const search = async (req, res) => {
   const { name, minPrice, maxPrice } = req.query;

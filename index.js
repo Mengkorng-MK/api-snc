@@ -3,55 +3,36 @@ process.on("uncaughtException", (err) => {
   console.log("Press any key to exit...");
   process.stdin.resume();
 });
-
 const express = require("express");
+const app = express();
+
+
+
 const bodyParser = require("body-parser");
 const cors = require("cors");
-const app = express();
 const PORT = 3002;
 const db = require("./src/util/db");
 const jwt = require("jsonwebtoken");
-// const bcrypt = require("bcrypt");
 const bcrypt = require("bcryptjs");
-
-// const cors = require("cors");
 app.use(cors());
-// app.use(
-//   cors({
-//     origin: "http://localhost:3000", // Allow specific origin
-//     // origin: "https://jewelry-snc.vercel.app", // Allow specific origin
-//     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"], // Allowed methods
-//     credentials: true, // Allow credentials (cookies, authorization headers, etc.)
-//   })
-// );
-
-// // Handle preflight requests
-// app.options(
-//   "*",
-//   cors({
-//     origin: "http://localhost:3000",
-//     // origin: "https://jewelry-snc.vercel.app",
-//     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-//     credentials: true,
-//   })
-// );
-
 app.use(bodyParser.json());
 app.use(express.json()); // For JSON payloads
 app.use(express.urlencoded({ extended: true })); // For form-encoded data
 const nodemailer = require("nodemailer");
 const crypto = require("crypto");
-// MySQL Connectionc
 const JWT_SECRET = process.env.JWT_SECRET;
-// Connect to MySQL
 const saltRounds = 10;
-// API Routes
+const path = require("path");
+app.use(
+  "/uploads",
+  express.static(path.join(__dirname, "uploads"))
+);
+
 const production = require("./src/route/product.route");
+const categories = require("./src/route/categories.route");
 const invoice = require("./src/route/invoice.route");
-// const order = require("./src/route/order.route");
-// const product = require("./src/route/product.route");
 invoice(app);
-// order(app);
+categories(app);
 production(app);
 const transporter = nodemailer.createTransport({
   service: "gmail",
@@ -62,7 +43,7 @@ const transporter = nodemailer.createTransport({
     pass: "vqxtbiejkntornjn", // Replace with your email password or app password
   },
 });
-// Create Order with Products and Invoice
+
 app.get("/", async (req, res) => {
   res.json({ message: "HI node js express" });
 });
@@ -289,7 +270,6 @@ app.get("/sales-report", async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 });
-
 app.get("/api/invoice/pdf/:id", async (req, res) => {
   const invoiceId = req.params.id;
   let connection;
@@ -407,7 +387,6 @@ app.get("/api/invoiceTest/:id", async (req, res) => {
     if (connection) connection.release();
   }
 });
-
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });
