@@ -1,0 +1,44 @@
+const product_controller = require("../controller/product.controller");
+const JWT_SECRET = process.env.JWT_SECRET;
+const jwt = require("jsonwebtoken");
+const upload = require("../util/middleware/upload");
+
+function verifyToken(req, res, next) {
+  const authHeader = req.headers["authorization"];
+
+  if (!authHeader) {
+    return res.status(403).json({ error: "No token provided." });
+  }
+  const token = authHeader.split(" ")[1];
+  if (!token) {
+    return res.status(403).json({ error: "Token format invalid." });
+  }
+
+  jwt.verify(token, JWT_SECRET, (err, decoded) => {
+    if (err) {
+      return res.status(401).json({ error: "Invalid token." });
+    }
+
+    req.user = decoded;
+    next();
+  });
+}
+const product = (app) => {
+  app.get("/api/product", product_controller.getall);
+  app.get("/api/productPublice", product_controller.getall);
+  // app.get("/api/product/:id", product_controller.getOne);
+  app.get("/api/oneProduct/:id", product_controller.getOne);
+  app.post("/api/product", upload, product_controller.create);
+  app.post(
+    "/api/cutStrokProduct"
+    ,
+    upload,
+    product_controller.cutStockProduct
+  );
+  app.post("/api/orderProducts", product_controller.createOrder);
+  app.post("/api/diamond", product_controller.createDiamond);
+  app.put("/api/product/:id", upload, product_controller.update);
+  app.delete("/api/product/:id", product_controller.remove);
+  app.get("/api/search", product_controller.search);
+};
+module.exports = product;

@@ -1,0 +1,413 @@
+process.on("uncaughtException", (err) => {
+  console.error("❌ ERROR:", err);
+  console.log("Press any key to exit...");
+  process.stdin.resume();
+});
+
+const express = require("express");
+const bodyParser = require("body-parser");
+const cors = require("cors");
+const app = express();
+const PORT = 3002;
+const db = require("./src/util/db");
+const jwt = require("jsonwebtoken");
+// const bcrypt = require("bcrypt");
+const bcrypt = require("bcryptjs");
+
+// const cors = require("cors");
+app.use(cors());
+// app.use(
+//   cors({
+//     origin: "http://localhost:3000", // Allow specific origin
+//     // origin: "https://jewelry-snc.vercel.app", // Allow specific origin
+//     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"], // Allowed methods
+//     credentials: true, // Allow credentials (cookies, authorization headers, etc.)
+//   })
+// );
+
+// // Handle preflight requests
+// app.options(
+//   "*",
+//   cors({
+//     origin: "http://localhost:3000",
+//     // origin: "https://jewelry-snc.vercel.app",
+//     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+//     credentials: true,
+//   })
+// );
+
+app.use(bodyParser.json());
+app.use(express.json()); // For JSON payloads
+app.use(express.urlencoded({ extended: true })); // For form-encoded data
+const nodemailer = require("nodemailer");
+const crypto = require("crypto");
+// MySQL Connectionc
+const JWT_SECRET = process.env.JWT_SECRET;
+// Connect to MySQL
+const saltRounds = 10;
+// API Routes
+const production = require("./src/route/product.route");
+const invoice = require("./src/route/invoice.route");
+// const order = require("./src/route/order.route");
+// const product = require("./src/route/product.route");
+invoice(app);
+// order(app);
+production(app);
+const transporter = nodemailer.createTransport({
+  service: "gmail",
+  port: 465,
+  secure: true,
+  auth: {
+    user: "mengkorngofficial2003@gmail.com", // Replace with your email
+    pass: "vqxtbiejkntornjn", // Replace with your email password or app password
+  },
+});
+// Create Order with Products and Invoice
+app.get("/", async (req, res) => {
+  res.json({ message: "HI node js express" });
+});
+app.post("/register", async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ error: "email and password are required." });
+  }
+
+  try {
+    const hashedPassword = await bcrypt.hash(password, saltRounds);
+
+    const query = "INSERT INTO userslogin (email, password) VALUES (?, ?)";
+
+    db.query(query, [email, hashedPassword], (err, results) => {
+      if (err) {
+        if (err.code === "ER_DUP_ENTRY") {
+          return res.status(409).json({ error: "email already exists." });
+        }
+        return res.status(500).json({ error: "Database error." });
+      }
+
+      res.status(201).json({ message: "User registered successfully." });
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Server error." });
+  }
+});
+app.post("/login", async (req, res) => {
+  const { email, password } = req.body;
+
+  // Validate input
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email and password are required." });
+  }
+  let connection;
+  try {
+    // Get a connection from the pool
+    connection = await db.getConnection();
+
+    // Query to find the user by email
+    const [results] = await connection.query(
+      "SELECT * FROM userslogin WHERE email = ?",
+      [email],
+    );
+
+    if (results.length === 0) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+
+    const user = results[0];
+
+    // Check if the provided password is valid
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!isPasswordValid) {
+      return res.status(401).json({ error: "Invalid email or password." });
+    }
+
+    // Generate JWT
+    const token = jwt.sign(
+      { id: user.id, email: user.email },
+      JWT_SECRET,
+      { expiresIn: "24h" }, // Token validity
+    );
+
+    // Return success response with the token
+    res.json({ message: "Login successful.", token });
+  } catch (error) {
+    console.error("Error during login:", error);
+    res.status(500).json({ error: "Internal server error." });
+  } finally {
+    if (connection) connection.release(); // Ensure the connection is released
+  }
+});
+app.post("/forgot-password", (req, res) => {
+  const { email } = req.body;
+
+  const otp = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const expiryTime = new Date(Date.now() + 10 * 60 * 1000); // OTP expires in 10 minutes
+
+  db.query(
+    "UPDATE userslogin SET otp = ?, otp_expiry = ? WHERE email = ?",
+    [otp, expiryTime, email],
+    (err, result) => {
+      if (err) return res.status(500).send("Error updating OTP.");
+      if (result.affectedRows === 0)
+        return res.status(404).send("User not found.");
+
+      const mailOptions = {
+        from: "mengkorngofficial2003@gmail.com",
+        to: email,
+        subject: "Password Recovery OTP",
+        text: `Your OTP for password recovery is: ${otp}`,
+      };
+
+      transporter.sendMail(mailOptions, (error, info) => {
+        if (error) return res.status(500).send("Error sending OTP.");
+        res.status(200).send(`OTP sent to email:${email}`);
+      });
+    },
+  );
+});
+app.post("/reset-password", async (req, res) => {
+  const { email, otp, newPassword } = req.body;
+
+  if (!newPassword) {
+    return res.status(400).json({ error: "New password is required" });
+  }
+  // Check OTP validity and expiry
+  db.query(
+    "SELECT * FROM userslogin WHERE email = ? AND otp = ? AND otp_expiry > NOW()",
+    [email, otp],
+    async (err, result) => {
+      if (err) return res.status(500).send("Database error.");
+      if (result.length === 0)
+        return res.status(400).send("Invalid OTP or OTP expired");
+
+      try {
+        // Hash the new password with salt rounds
+        const hashedPassword = await bcrypt.hash(newPassword, 10); // Ensure salt rounds (10) is passed here
+
+        // Update the password in the database
+        db.query(
+          "UPDATE userslogin SET password = ?, otp = NULL, otp_expiry = NULL WHERE email = ?",
+          [hashedPassword, email],
+          (err, result) => {
+            if (err) return res.status(500).send("Error resetting password.");
+            res.status(200).send("Password successfully reset.");
+          },
+        );
+      } catch (err) {
+        res.status(500).send("Error hashing new password.");
+      }
+    },
+  );
+});
+app.get("/api/stock-summary", async (req, res) => {
+  try {
+    const searchTerm = req.query.search || "";
+
+    // Fetch Total Stock and Total Value
+    const [totalResult] = await db.query(
+      `SELECT SUM(qty) AS total_stock, SUM(qty * fees) AS total_value 
+       FROM products 
+       WHERE is_deleted = FALSE`,
+    );
+
+    const totalStock = totalResult[0]?.total_stock || 0;
+    const totalValue = totalResult[0]?.total_value || 0;
+
+    // Fetch Stock Per Product (with search filter)
+    const [productResults] = await db.query(
+      `SELECT product_name, qty, (qty * fees) AS product_value 
+       FROM products 
+       WHERE is_deleted = FALSE AND product_name LIKE ?`,
+      [`%${searchTerm}%`],
+    );
+
+    // Fetch Value Per Category (with search filter)
+    const [categoryResults] = await db.query(
+      `SELECT category_id, SUM(qty * fees) AS category_value
+       FROM products 
+       WHERE is_deleted = FALSE AND category_id LIKE ?
+       GROUP BY category_id`,
+      [`%${searchTerm}%`],
+    );
+
+    res.json({
+      totalStock,
+      totalValue,
+      products: productResults,
+      categories: categoryResults,
+    });
+  } catch (error) {
+    console.error("Database error:", error);
+    res.status(500).json({ error: "Database error" });
+  }
+});
+app.get("/sales-report", async (req, res) => {
+  try {
+    // Get filter parameters from query
+    const { day, month, year, productName } = req.query;
+
+    // Base query
+    let query = `
+      SELECT 
+        DATE(i.date_invoice) AS sale_date,
+        p.product_name,
+        p.image,
+        SUM(od.qty) AS total_qty_sold,
+        SUM(od.total_price) AS total_revenue
+      FROM invoice i
+      INNER JOIN orders o ON i.order_id = o.order_id
+      INNER JOIN order_details od ON od.order_id = o.order_id
+      LEFT JOIN products p ON od.product_id = p.id  
+      WHERE i.date_invoice IS NOT NULL AND p.is_deleted = FALSE
+    `;
+
+    // Add filters dynamically
+    if (year) query += ` AND YEAR(i.date_invoice) = ${year}`;
+    if (month) query += ` AND MONTH(i.date_invoice) = ${month}`;
+    if (day) query += ` AND DAY(i.date_invoice) = ${day}`;
+    if (productName) query += ` AND p.product_name = ${productName}`;
+
+    query += ` GROUP BY sale_date, p.product_name ORDER BY sale_date DESC;`;
+
+    // Query database
+    const [rows] = await db.query(query);
+
+    // Calculate total revenue
+    const totalRevenue = rows.reduce(
+      (sum, row) => sum + parseFloat(row.total_revenue),
+      0,
+    );
+
+    if (rows.length === 0) {
+      return res.json({ message: "No sales data found.", total_revenue: 0 });
+    }
+
+    res.json({ total_revenue: totalRevenue, data: rows });
+  } catch (error) {
+    console.error("Database Error:", error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get("/api/invoice/pdf/:id", async (req, res) => {
+  const invoiceId = req.params.id;
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+    const sql = `
+      SELECT 
+        i.id AS invoice_id, i.date_invoice, i.totalpayment, 
+        i.discount, i.discount_money, i.deposit, i.lack_of_money,
+        o.customer_name, o.phone, o.address,
+        od.qty, od.price, od.total_price, od.weight,
+        COALESCE(p.product_name, 'Deleted Product') AS product_name
+      FROM invoice i
+      INNER JOIN orders o ON i.order_id = o.order_id
+      INNER JOIN order_details od ON od.order_id = o.order_id
+      LEFT JOIN products p ON od.product_id = p.id
+      WHERE i.id = ?`;
+
+    const [rows] = await connection.query(sql, [invoiceId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "Invoice not found" });
+    }
+
+    const invoice = rows[0];
+    const filePath = path.join(INVOICE_DIR, `invoice-${invoiceId}.pdf`);
+    const doc = new PDFDocument({ size: "A4", margin: 50 });
+    const stream = fs.createWriteStream(filePath);
+    doc.pipe(stream);
+
+    // Header
+    // doc.image("./assets/logo.png", 50, 50, { width: 80 });
+    doc.fontSize(20).text("SNC JEWELRY", { align: "center" });
+    doc.moveDown();
+    doc
+      .fontSize(12)
+      .text("លេខវិក្កយបត្រ: " + invoice.invoice_id, { align: "right" });
+    doc.text("កាលបរិច្ឆេទ: " + invoice.date_invoice, { align: "right" });
+    doc.moveDown();
+
+    // Customer Info
+    doc.text("អតិថិជន: " + invoice.customer_name);
+    doc.text("លេខទូរស័ព្ទ: " + invoice.phone);
+    doc.text("អាសយដ្ឋាន: " + invoice.address);
+    doc.moveDown();
+
+    // Table Header
+    doc.fontSize(12).text("ល.រ", 50, doc.y, { continued: true });
+    doc.text("ឈ្មោះទំនិញ", 100, doc.y, { continued: true });
+    doc.text("ចំនួន", 250, doc.y, { continued: true });
+    doc.text("ទំងន់", 300, doc.y, { continued: true });
+    doc.text("តម្លៃ", 370, doc.y, { continued: true });
+    doc.text("សរុប", 450, doc.y);
+    doc.moveDown();
+
+    // Table Rows
+    rows.forEach((row, index) => {
+      doc.text(index + 1, 50, doc.y, { continued: true });
+      doc.text(row.product_name, 100, doc.y, { continued: true });
+      doc.text(row.qty, 250, doc.y, { continued: true });
+      doc.text(row.weight, 300, doc.y, { continued: true });
+      doc.text(`$${row.price}`, 370, doc.y, { continued: true });
+      doc.text(`$${row.total_price}`, 450, doc.y);
+      doc.moveDown();
+    });
+
+    // Summary
+    doc.moveDown();
+    doc.text("បញ្ចុះតម្លៃ: $" + invoice.discount_money, { align: "right" });
+    doc.text("សរុប: $" + invoice.totalpayment, { align: "right" });
+    doc.text("បង់ប្រាក់: $" + invoice.deposit, { align: "right" });
+    doc.text("នៅខ្វះ: $" + invoice.lack_of_money, { align: "right" });
+    doc.end();
+
+    stream.on("finish", () => {
+      res.download(filePath, `invoice-${invoiceId}.pdf`, () => {
+        fs.unlinkSync(filePath);
+      });
+    });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+app.get("/api/invoiceTest/:id", async (req, res) => {
+  const invoiceId = req.params.id;
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+    const sql = `
+      SELECT 
+        i.id AS invoice_id, i.date_invoice, i.totalpayment, 
+        i.discount, i.discount_money, i.deposit, i.lack_of_money,
+        o.customer_name, o.phone, o.address,
+        od.qty, od.price, od.total_price, od.weight,
+        COALESCE(p.product_name, 'Deleted Product') AS product_name
+      FROM invoice i
+      INNER JOIN orders o ON i.order_id = o.order_id
+      INNER JOIN order_details od ON od.order_id = o.order_id
+      LEFT JOIN products p ON od.product_id = p.id
+      WHERE i.id = ?`;
+
+    const [rows] = await connection.query(sql, [invoiceId]);
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "Invoice not found" });
+    }
+
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Server is running on http://localhost:${PORT}`);
+});
