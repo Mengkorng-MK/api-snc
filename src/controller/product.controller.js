@@ -1,6 +1,7 @@
 const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
+const XLSX = require("xlsx");
 
 const sharp = require("sharp");
 const createOrder = async (req, res) => {
@@ -848,6 +849,106 @@ const search = async (req, res) => {
   }
 };
 
+const createByExcel = async (req, res) => {
+  let connection;
+
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        Error: true,
+        message: "Please upload an Excel file",
+      });
+    }
+
+    // 1️⃣ Read Excel file
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+
+    const rows = XLSX.utils.sheet_to_json(sheet);
+
+    if (rows.length === 0) {
+      return res.status(400).json({
+        Error: true,
+        message: "Excel file is empty",
+      });
+    }
+
+    connection = await db.getConnection();
+
+    const insertSql = `
+      INSERT INTO products
+      (product_id, product_name, weight, details, category_id, is_deleted)
+      VALUES (?, ?, ?, ?, ?, 0)
+    `;
+
+    const checkSql =
+      "SELECT id FROM products WHERE product_id = ? AND is_deleted = FALSE";
+
+    let inserted = 0;
+    let skipped = [];
+
+    for (const row of rows) {
+      const {
+        product_id,
+        product_name,
+        weight,
+        details,
+        category_id,
+      } = row;
+
+      // 2️⃣ Validation
+      if (!product_name || !weight) {
+        skipped.push({
+          product_id,
+          reason: "Missing product_name or weight",
+        });
+        continue;
+      }
+
+      // 3️⃣ Check duplicate
+      if (product_id) {
+        const [exists] = await connection.query(checkSql, [
+          product_id,
+        ]);
+        if (exists.length > 0) {
+          skipped.push({
+            product_id,
+            reason: "Duplicate product_id",
+          });
+          continue;
+        }
+      }
+
+      // 4️⃣ Insert
+      await connection.query(insertSql, [
+        product_id || null,
+        product_name,
+        weight,
+        details || null,
+        category_id || null,
+      ]);
+
+      inserted++;
+    }
+
+    res.status(201).json({
+      status: "success",
+      message: "Excel import completed",
+      inserted,
+      skipped,
+    });
+  } catch (error) {
+    console.error("Excel upload error:", error);
+    res.status(500).json({
+      Error: true,
+      message: error.message,
+    });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
 module.exports = {
   create,
   getall,
@@ -860,4 +961,5 @@ module.exports = {
   createDiamond,
   createOrder,
   getallProduct,
+  createByExcel
 };

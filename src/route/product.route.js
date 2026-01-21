@@ -22,6 +22,22 @@ function verifyToken(req, res, next) {
     next();
   });
 }
+const multer = require("multer");
+
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (req, file, cb) => {
+    if (
+      file.mimetype ===
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only Excel (.xlsx) files are allowed"), false);
+    }
+  },
+});
+
 const product = (app) => {
   app.get("/api/product", product_controller.getall);
   app.get("/api/all-product", product_controller.getallProduct);
@@ -38,5 +54,11 @@ const product = (app) => {
   app.put("/api/product/:id", uploadProducts, product_controller.update);
   app.delete("/api/product/:id", product_controller.remove);
   app.get("/api/search", product_controller.search);
+  app.post(
+    "/api/import-excel",
+    uploadExcel.single("file"),
+    product_controller.createByExcel
+  );
+
 };
 module.exports = product;
