@@ -1,9 +1,199 @@
+const axios = require("axios");
+const { BakongKHQR, IndividualInfo, khqrData } = require("bakong-khqr"); // make sure this package is installed
 const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
 const XLSX = require("xlsx");
-
+const QRCode = require("qrcode");
+const { v4: uuidv4 } = require("uuid");
 const sharp = require("sharp");
+
+
+// const createOrder = async (req, res) => {
+//   const { order, products, invoice } = req.body;
+
+//   if (!order || !products || !invoice) {
+//     return res.status(400).json({
+//       message: "Order, products, and invoice data are required.",
+//     });
+//   }
+
+//   const connection = await db.getConnection();
+
+//   try {
+//     await connection.beginTransaction();
+
+//     // 1️⃣ Insert order
+//     const [orderResult] = await connection.query(
+//       "INSERT INTO orders (customer_name, phone, address, created_at) VALUES (?, ?, ?, NOW())",
+//       [order.customer_name, order.phone, order.address]
+//     );
+
+//     const orderId = orderResult.insertId;
+
+//     // 2️⃣ Insert products
+//     for (const product of products) {
+//       const [detailResult] = await connection.query(
+//         `INSERT INTO order_details (
+//           order_id, product_id, qty, weight, price, total_price,
+//           totalPrice_of_product, weightDiamond, qtyDiamond,
+//           total_order_price_of_product, sizeDiamond, typeDiamond,
+//           unit_priceDiamond, totalPriceDiamond
+//         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+//         [
+//           orderId,
+//           product.product_id,
+//           product.qty,
+//           product.weight,
+//           product.price,
+//           product.total_price,
+//           product.totalPrice_of_product,
+//           product.weightDiamond || null,
+//           product.qtyDiamond || null,
+//           product.total_order_price_of_product || null,
+//           product.sizeDiamond || null,
+//           product.typeDiamond || null,
+//           product.unit_priceDiamond || null,
+//           product.totalPriceDiamond || null,
+//         ]
+//       );
+
+//       const orderDetailId = detailResult.insertId;
+
+//       if (Array.isArray(product.diamonds)) {
+//         for (const diamond of product.diamonds) {
+//           await connection.query(
+//             `INSERT INTO order_diamonds (
+//               order_detail_id, weightDiamond, sizeDiamond, qtyDiamond,
+//               unit_priceDiamond, total_price_of_Diamond,
+//               typeDiamond, totalPriceDiamond,
+//               discountType, discountValue
+//             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+//             [
+//               orderDetailId,
+//               diamond.weightDiamond || null,
+//               diamond.sizeDiamond || null,
+//               diamond.qtyDiamond || null,
+//               diamond.unit_priceDiamond || null,
+//               diamond.total_price_of_Diamond || null,
+//               diamond.typeDiamond || null,
+//               diamond.totalPriceDiamond || null,
+//               diamond.discountType || null,
+//               diamond.discountValue || null,
+//             ]
+//           );
+//         }
+//       }
+//     }
+
+//     // 3️⃣ Insert invoice
+//     await connection.query(
+//       `INSERT INTO invoice (
+//         order_id, deposit, lack_of_money, date_invoice,
+//         discount, discount_money, totalpayment,
+//         fees, feesDiscountType, feesDiscountValue, totalFeesPriceDiscount
+//       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+//       [
+//         orderId,
+//         invoice.deposit,
+//         invoice.lack_of_money,
+//         invoice.date_invoice,
+//         invoice.discount,
+//         invoice.discount_money,
+//         invoice.totalpayment,
+//         invoice.fees,
+//         invoice.feesDiscountType,
+//         invoice.feesDiscountValue,
+//         invoice.totalFeesPriceDiscount,
+//       ]
+//     );
+
+//     // ✅ Commit database first
+//     await connection.commit();
+
+//     // 🔥 4️⃣ Generate dynamic KHQR
+//     const amount = parseFloat(invoice.totalpayment);
+//     if (isNaN(amount) || amount <= 0) {
+//       throw new Error("Invalid payment amount");
+//     }
+
+//     // Expiration timestamp: now + 30 minutes in seconds
+//     // const expirationTimestamp = Math.floor(Date.now() / 1000) + 30 * 60;
+//     // const expirationTimestamp = (Math.floor(Date.now() / 1000) + 30 * 60).toString();
+//     const expiryTimestamp = Math.floor(Date.now() / 1000) + 30 * 60;
+
+
+//     // KHQR optional data
+//     const optionalData = {
+//       currency: khqrData.currency.usd,
+//       amount: amount,
+//       billNumber: `ORDER-${orderId}`,
+//       mobileNumber: order.phone || "",
+//       storeLabel: "POS",
+//       terminalLabel: "POS01",
+//       purposeOfTransaction: "Order Payment",
+//       languagePreference: "en",
+//       merchantAlternateLanguagePreference: "km",
+//       merchantNameAlternateLanguage: "ហាងលក់",
+//       expiryTimestamp, // ✅ must be string, 10 digits
+//     };
+
+
+//     // Create IndividualInfo
+//     const individualInfo = new IndividualInfo(
+//       process.env.BAKONG_ACCOUNT_ID,
+//       process.env.BAKONG_MERCHANT_NAME,
+//       process.env.BAKONG_MERCHANT_CITY,
+//       optionalData
+//     );
+
+//     // Generate KHQR
+//     const khqrInstance = new BakongKHQR();
+//     const response = khqrInstance.generateIndividual(individualInfo);
+
+//     if (response.status.code !== 0 || !response.data?.qr) {
+//       throw new Error(`KHQR generation failed: ${response.status.message}`);
+//     }
+
+//     const khqrString = response.data.qr;
+//     const md5Hash = response.data.md5;
+
+//     // Convert KHQR string to QR image (base64)
+//     const qrImage = await QRCode.toDataURL(khqrString);
+
+//     // 5️⃣ Return response to frontend
+//     res.status(201).json({
+//       message: "Order created successfully!",
+//       orderId,
+//       khqr: {
+//         khqrString,
+//         qrImage,
+//         md5: md5Hash,
+//         amount: amount.toFixed(2),
+//         currency: process.env.BAKONG_CURRENCY || "USD",
+//         expiresAt: new Date(expirationTimestamp * 1000).toISOString(),
+
+//       },
+//     });
+//   } catch (error) {
+//     await connection.rollback();
+//     console.error("Error creating order:", error);
+
+//     res.status(500).json({
+//       message: "An error occurred while creating the order.",
+//       error: error.message,
+//     });
+//   } finally {
+//     connection.release();
+//   }
+// };
+
+
+
+
+
+
+
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
   if (!order || !products || !invoice) {
@@ -851,7 +1041,6 @@ const search = async (req, res) => {
 
 const createByExcel = async (req, res) => {
   let connection;
-
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -859,14 +1048,11 @@ const createByExcel = async (req, res) => {
         message: "Please upload an Excel file",
       });
     }
-
     // 1️⃣ Read Excel file
     const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
     const sheetName = workbook.SheetNames[0];
     const sheet = workbook.Sheets[sheetName];
-
     const rows = XLSX.utils.sheet_to_json(sheet);
-
     if (rows.length === 0) {
       return res.status(400).json({
         Error: true,
