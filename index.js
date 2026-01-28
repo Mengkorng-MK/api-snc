@@ -5,9 +5,10 @@ process.on("uncaughtException", (err) => {
 });
 const express = require("express");
 const app = express();
+const sharp = require("sharp");
 
-
-
+const multer = require("multer");
+const fs = require("fs");
 const bodyParser = require("body-parser");
 const cors = require("cors");
 const PORT = 3002;
@@ -23,10 +24,32 @@ const crypto = require("crypto");
 const JWT_SECRET = process.env.JWT_SECRET;
 const saltRounds = 10;
 const path = require("path");
-app.use(
-  "/uploads",
-  express.static(path.join(__dirname, "uploads"))
-);
+// Multer storage config
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const uploadPath = path.join(__dirname, "uploads");
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath);
+    }
+    cb(null, uploadPath);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    cb(null, uniqueSuffix + path.extname(file.originalname));
+  },
+});
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype.startsWith("image/")) {
+      cb(new Error("Only image files allowed"), false);
+    }
+    cb(null, true);
+  },
+});
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 const production = require("./src/route/product.route");
 const categories = require("./src/route/categories.route");
@@ -387,6 +410,57 @@ app.get("/api/invoiceTest/:id", async (req, res) => {
     if (connection) connection.release();
   }
 });
+
+app.post("/upload-images", upload.array("images", 10), async (req, res) => {
+  try {
+    const { product_id } = req.body;
+
+    if (!product_id) {
+      return res.status(400).json({ error: "product_id is required" });
+    }
+
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ error: "No images uploaded" });
+    }
+
+    const uploadDir = path.join(__dirname, "/uploads/relate_product_images");
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+
+    const insertImageSql = `
+      INSERT INTO product_images (product_id, image)
+      VALUES (?, ?)
+    `;
+
+    const promises = req.files.map(async (file) => {
+      const filename =
+        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+
+      const outputPath = path.join(uploadDir, filename);
+
+      await sharp(file.buffer)
+        .resize({ width: 800 })
+        .jpeg({ quality: 70 })
+        .toFile(outputPath);
+
+      const imagePath = `/uploads/relate_product_images/${filename}`;
+
+      return db.query(insertImageSql, [product_id, imagePath]);
+    });
+
+    await Promise.all(promises);
+
+    res.json({
+      message: "Images uploaded successfully",
+      total: req.files.length,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });

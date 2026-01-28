@@ -69,10 +69,17 @@ async function createPool() {
   //     database: "baziuum0bozaf4lpwbmp",
   //   };
   const baseConfig = {
-    host: process.env.DB_HOST_PROD,
-    user: process.env.DB_USER_PROD,
-    password: process.env.DB_PASS_PROD,
-    database: process.env.DB_NAME_PROD,
+    // host: process.env.DB_HOST_PROD,
+    // user: process.env.DB_USER_PROD,
+    // password: process.env.DB_PASS_PROD,
+    // database: process.env.DB_NAME_PROD,
+    host: "localhost",
+     user: "root",
+     password: "",
+     database: "baziuum0bozaf4lpwbmp",
+     waitForConnections: true,
+     connectionLimit: 10,
+     queueLimit: 0,
   }
 
   const ports = isProd

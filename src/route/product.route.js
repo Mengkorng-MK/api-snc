@@ -40,6 +40,10 @@ const uploadExcel = multer({
 
 const product = (app) => {
   app.get("/api/product", product_controller.getall);
+  app.get(
+    "/api/products/:category_id/related",
+    product_controller.getRelatedByCategory,
+  );
   app.get("/api/all-product", product_controller.getallProduct);
   app.get("/api/productPublice", product_controller.getall);
   app.get("/api/oneProduct/:id", product_controller.getOne);
@@ -57,8 +61,7 @@ const product = (app) => {
   app.post(
     "/api/import-excel",
     uploadExcel.single("file"),
-    product_controller.createByExcel
+    product_controller.createByExcel,
   );
-
 };
 module.exports = product;

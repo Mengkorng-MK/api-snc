@@ -1,13 +1,9 @@
-const axios = require("axios");
-const { BakongKHQR, IndividualInfo, khqrData } = require("bakong-khqr"); // make sure this package is installed
 const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
 const XLSX = require("xlsx");
-const QRCode = require("qrcode");
-const { v4: uuidv4 } = require("uuid");
-const sharp = require("sharp");
 
+const sharp = require("sharp");
 
 // const createOrder = async (req, res) => {
 //   const { order, products, invoice } = req.body;
@@ -122,7 +118,6 @@ const sharp = require("sharp");
 //     // const expirationTimestamp = (Math.floor(Date.now() / 1000) + 30 * 60).toString();
 //     const expiryTimestamp = Math.floor(Date.now() / 1000) + 30 * 60;
 
-
 //     // KHQR optional data
 //     const optionalData = {
 //       currency: khqrData.currency.usd,
@@ -137,7 +132,6 @@ const sharp = require("sharp");
 //       merchantNameAlternateLanguage: "ហាងលក់",
 //       expiryTimestamp, // ✅ must be string, 10 digits
 //     };
-
 
 //     // Create IndividualInfo
 //     const individualInfo = new IndividualInfo(
@@ -187,12 +181,6 @@ const sharp = require("sharp");
 //     connection.release();
 //   }
 // };
-
-
-
-
-
-
 
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
@@ -386,6 +374,7 @@ const create = async (req, res) => {
     if (connection) connection.release();
   }
 };
+
 ////////////////Inset Data to Table Diamonds
 const createDiamond = async (req, res) => {
   const { weight, qty, size, type, unit_price, product_id } = req.body;
@@ -469,24 +458,32 @@ const cutStockProduct = async (req, res) => {
 
 const getall = async (req, res) => {
   const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 30; // Default to 8 items per page
+  const limit = parseInt(req.query.limit) || 30;
   const offset = (page - 1) * limit;
 
   const { product_name, product_id, category_id } = req.query;
 
   const deleteInvalidProductsSql =
     "UPDATE products SET is_deleted = TRUE WHERE qty <= 0";
-  const baseSelectProductsSql =
-    "SELECT * FROM products WHERE is_deleted = FALSE";
+
+  // const baseSelectProductsSql =
+  //   "SELECT * FROM products WHERE is_deleted = FALSE";
+  const baseSelectProductsSql = `
+  SELECT 
+    p.*,
+    c.name as category_name
+  FROM products p
+  LEFT JOIN categories c ON p.category_id = c.id
+  WHERE p.is_deleted = FALSE
+`;
+
   const countProductsSql =
     "SELECT COUNT(*) AS total FROM products WHERE is_deleted = FALSE";
-  const insertAlertSql =
-    "INSERT INTO alerts (product_id, message) VALUES (?, ?)";
 
   let connection;
 
   try {
-    connection = await db.getConnection(); // Get connection from the pool
+    connection = await db.getConnection();
 
     // 1. Update invalid products
     await connection.query(deleteInvalidProductsSql);
@@ -504,12 +501,12 @@ const getall = async (req, res) => {
       conditions.push("product_id = ?");
       params.push(product_id);
     }
+
     if (category_id) {
       conditions.push("category_id = ?");
       params.push(category_id);
     }
 
-    // Add conditions to the base SQL query
     let selectProductsSql = baseSelectProductsSql;
     let countProductsWithConditionsSql = countProductsSql;
 
@@ -519,45 +516,123 @@ const getall = async (req, res) => {
       countProductsWithConditionsSql += ` AND ${whereClause}`;
     }
 
-    // Add pagination to the query for product selection
+    // Pagination
     selectProductsSql += " ORDER BY id DESC LIMIT ? OFFSET ?";
     params.push(limit, offset);
 
-    // 3. Fetch products with pagination
-    const [rows] = await connection.query(selectProductsSql, params);
+    // 3. Fetch products
+    const [products] = await connection.query(selectProductsSql, params);
 
-    // 4. Generate and insert alert messages for low-stock products
+    // 4. Fetch images for these products
+    const productIds = products.map((p) => p.product_id);
 
-    // 5. Fetch total count of valid products with conditions (no pagination)
+    let imagesMap = [];
+    if (productIds.length > 0) {
+      const placeholders = productIds.map(() => "?").join(","); // ?,?,?
+      const [imagesRows] = await connection.query(
+        `SELECT product_id, image FROM product_images WHERE product_id IN (${placeholders})`,
+        productIds, // pass array directly
+      );
+
+      // Map images
+      imagesRows.forEach((img) => {
+        if (!imagesMap[img.product_id]) imagesMap[img.product_id] = [];
+        imagesMap[img.product_id].push(img.image);
+      });
+    }
+
+    // 5. Attach images array to each product
+    const result = products.map((p) => ({
+      ...p,
+      images: imagesMap[p.product_id] || [], // new field
+    }));
+
+    // 6. Fetch total count
     const [[countResult]] = await connection.query(
       countProductsWithConditionsSql,
-      params.slice(0, -2), // Exclude limit and offset for the count query
+      params.slice(0, -2),
     );
     const totalItems = countResult.total;
     const totalPages = Math.ceil(totalItems / limit);
 
-    // Respond with data, pagination info, and alert info
     res.json({
-      data: rows,
+      data: result,
       pagination: {
         currentPage: page,
-        totalPages: totalPages,
-        totalItems: totalItems,
+        totalPages,
+        totalItems,
         itemsPerPage: limit,
       },
     });
   } catch (error) {
     console.error("Error in getall:", error);
-    res.status(500).json({
-      Error: true,
-      message: error.message,
-    });
+    res.status(500).json({ Error: true, message: error.message });
   } finally {
-    if (connection) {
-      connection.release(); // Release the connection back to the pool
-    }
+    if (connection) connection.release();
   }
 };
+const getRelatedByCategory = async (req, res) => {
+  const { category_id } = req.params;
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+
+    // 1. Get products in same category
+    const [products] = await connection.query(
+      `
+      SELECT *
+      FROM products
+      WHERE category_id = ?
+        AND is_deleted = FALSE
+      ORDER BY id DESC
+    `,
+      [category_id],
+    );
+
+    if (products.length === 0) {
+      return res.json({ data: [] });
+    }
+
+    // 2. Get images
+    const productIds = products.map((p) => p.product_id);
+    const placeholders = productIds.map(() => "?").join(",");
+
+    const [imagesRows] = await connection.query(
+      `
+      SELECT product_id, image
+      FROM product_images
+      WHERE product_id IN (${placeholders})
+    `,
+      productIds,
+    );
+
+    // 3. Map images
+    const imagesMap = {};
+    imagesRows.forEach((row) => {
+      if (!imagesMap[row.product_id]) imagesMap[row.product_id] = [];
+      imagesMap[row.product_id].push(row.image);
+    });
+
+    // 4. Attach images
+    const result = products.map((p) => ({
+      ...p,
+      images: imagesMap[p.product_id] || [],
+    }));
+
+    res.json({
+      category_id,
+      total: result.length,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Error in getRelatedByCategory:", error);
+    res.status(500).json({ Error: true, message: error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
 const getallProduct = async (req, res) => {
   const page = parseInt(req.query.page) || 1;
   const limit = parseInt(req.query.limit) || 30; // Default to 8 items per page
@@ -1075,13 +1150,7 @@ const createByExcel = async (req, res) => {
     let skipped = [];
 
     for (const row of rows) {
-      const {
-        product_id,
-        product_name,
-        weight,
-        details,
-        category_id,
-      } = row;
+      const { product_id, product_name, weight, details, category_id } = row;
 
       // 2️⃣ Validation
       if (!product_name || !weight) {
@@ -1094,9 +1163,7 @@ const createByExcel = async (req, res) => {
 
       // 3️⃣ Check duplicate
       if (product_id) {
-        const [exists] = await connection.query(checkSql, [
-          product_id,
-        ]);
+        const [exists] = await connection.query(checkSql, [product_id]);
         if (exists.length > 0) {
           skipped.push({
             product_id,
@@ -1147,5 +1214,6 @@ module.exports = {
   createDiamond,
   createOrder,
   getallProduct,
-  createByExcel
+  createByExcel,
+  getRelatedByCategory,
 };
