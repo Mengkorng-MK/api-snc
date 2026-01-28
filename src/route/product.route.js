@@ -40,6 +40,7 @@ const uploadExcel = multer({
 
 const product = (app) => {
   app.get("/api/product", product_controller.getall);
+  app.get("/api/suggestions", product_controller.getProductSuggestions);
   app.get(
     "/api/products/:category_id/related",
     product_controller.getRelatedByCategory,
