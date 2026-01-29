@@ -54,7 +54,9 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 const production = require("./src/route/product.route");
 const categories = require("./src/route/categories.route");
 const invoice = require("./src/route/invoice.route");
+const customers = require("./src/route/customer.route");
 invoice(app);
+customers(app);
 categories(app);
 production(app);
 const transporter = nodemailer.createTransport({
