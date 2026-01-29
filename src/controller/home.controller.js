@@ -20,7 +20,7 @@ exports.getHomeData = async (req, res) => {
       `),
 
         db.execute(`
-        SELECT product_id, product_name, image
+        SELECT *
         FROM products
         WHERE best_seller = 1
         ORDER BY product_id DESC

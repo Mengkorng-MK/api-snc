@@ -132,8 +132,8 @@ const create = async (req, res) => {
     "SELECT * FROM products WHERE product_id = ? AND is_deleted = FALSE";
   const insertProductSql = `
   INSERT INTO products
-  (product_id, product_name, weight, image, details,category_id, is_deleted)
-  VALUES ( ?, ?, ?, ?, ?, ?, ?)
+  (product_id, product_name, weight, image, details,category_id,best_seller, is_deleted)
+  VALUES ( ?, ?, ?, ?, ?, ?,?, ?)
 `;
   let connection;
   let image = null;
@@ -716,7 +716,7 @@ const getOne = async (req, res) => {
 
 const update = async (req, res) => {
   const { id } = req.params;
-  const { product_id, product_name, weight, details, category_id } = req.body;
+  const { product_id, product_name, weight, details, category_id, best_seller } = req.body;
   // const newImage = req.file ? `/uploads/products/${req.file.filename}` : null;
 
   if (!product_name && !weight && !newImage) {
@@ -775,6 +775,11 @@ const update = async (req, res) => {
       updates.push("product_name = ?");
       params.push(product_name);
     }
+    if (best_seller) {
+      updates.push("best_seller = ?");
+      params.push(best_seller);
+    }
+
 
     if (product_id) {
       updates.push("product_id = ?");
