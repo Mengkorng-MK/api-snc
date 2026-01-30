@@ -39,7 +39,9 @@ const uploadExcel = multer({
 });
 
 const product = (app) => {
+  app.get("/api/send-summary-now", product_controller.sendDailySummary);
   app.get("/api/product", product_controller.getall);
+  app.post("/api/telegram-order", product_controller.sendOrderToTelegram);
   app.get("/api/suggestions", product_controller.getProductSuggestions);
   app.get(
     "/api/products/:category_id/related",

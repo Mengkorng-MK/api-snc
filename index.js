@@ -6,7 +6,7 @@ process.on("uncaughtException", (err) => {
 const express = require("express");
 const app = express();
 const sharp = require("sharp");
-
+const cron = require("node-cron");
 const multer = require("multer");
 const fs = require("fs");
 const bodyParser = require("body-parser");
@@ -24,6 +24,7 @@ const crypto = require("crypto");
 const JWT_SECRET = process.env.JWT_SECRET;
 const saltRounds = 10;
 const path = require("path");
+const axios = require("axios");
 // Multer storage config
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -465,6 +466,145 @@ app.post("/upload-images", upload.array("images", 10), async (req, res) => {
   }
 });
 
+/* ---------------- TELEGRAM HELPERS ---------------- */
+
+const TELEGRAM_API = `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}`;
+
+async function sendMessage(text) {
+  await axios.post(`${TELEGRAM_API}/sendMessage`, {
+    chat_id: process.env.TELEGRAM_CHAT_ID,
+    text,
+  });
+}
+
+async function sendPhoto(photoUrl, caption = "") {
+  await axios.post(`${TELEGRAM_API}/sendPhoto`, {
+    chat_id: process.env.TELEGRAM_CHAT_ID,
+    photo: photoUrl,
+    caption,
+  });
+}
+
+/* ---------------- ORDER ENDPOINT ---------------- */
+
+app.post("/api/order", async (req, res) => {
+  try {
+    const { customer_name, phone, cart } = req.body;
+
+    // Validation
+    if (!customer_name || !phone || !cart || cart.length === 0) {
+      return res.status(400).json({ message: "Invalid order data" });
+    }
+
+    // Build summary
+    let summary = `🛒 NEW ORDER\n\n`;
+    summary += `👤 Name: ${customer_name}\n`;
+    summary += `📞 Phone: ${phone}\n\n`;
+
+    let total = 0;
+    for (const item of cart) {
+      const sub = item.price * item.qty;
+      total += sub;
+      summary += `• ${item.name} x${item.qty} = $${sub}\n`;
+    }
+    summary += `\n💰 Total: $${total}`;
+
+    // Send summary to Telegram
+    await sendMessage(summary);
+
+    // Send images for each product
+    for (const item of cart) {
+      if (item.image) {
+        await sendPhoto(
+          item.image,
+          `${item.name}\nQty: ${item.qty}\nPrice: $${item.price}`,
+        );
+      }
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to send order" });
+  }
+});
+
+/* ---------------- TEST ROUTE ---------------- */
+
+app.get("/test-telegram", async (req, res) => {
+  try {
+    await sendMessage("✅ Telegram bot connected successfully!");
+    res.send("OK");
+  } catch (err) {
+    res.status(500).send("Failed");
+  }
+});
+
+// Helper to get real IP
+const getClientIp = (req) => {
+  return (
+    req.headers["x-forwarded-for"] ||
+    req.connection.remoteAddress ||
+    req.socket.remoteAddress ||
+    (req.connection.socket ? req.connection.socket.remoteAddress : null)
+  );
+};
+
+// Save visitor
+app.post("/api/notify", async (req, res) => {
+  const { page } = req.body;
+  const ip = getClientIp(req);
+  const userAgent = req.headers["user-agent"];
+
+  try {
+    await db.query(
+      "INSERT INTO visits (page, ip, user_agent) VALUES (?, ?, ?)",
+      [page, ip, userAgent],
+    );
+    res.status(200).json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Cron job - send daily summary at 23:59
+cron.schedule("59 23 * * *", async () => {
+  try {
+    // Select unique visitors per page for today
+    const [rows] = await db.query(`
+      SELECT page, COUNT(DISTINCT ip) AS unique_visitors
+      FROM visits
+      WHERE DATE(created_at) = CURDATE()
+      GROUP BY page
+    `);
+
+    if (rows.length === 0) return; // no visits today
+
+    let message = `📊 Daily Website Visit Summary (${new Date().toLocaleDateString()})\n\n`;
+
+    rows.forEach((r) => {
+      message += `${r.page}: ${r.unique_visitors} unique visitors\n`;
+    });
+
+    await axios.post(
+      `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+      {
+        chat_id: process.env.TELEGRAM_CHAT_ID,
+        text: message,
+      },
+    );
+
+    console.log("✅ Daily summary sent!");
+  } catch (err) {
+    console.error("Error sending daily summary:", err.message);
+  }
+});
+
+/* ---------------- START SERVER ---------------- */
+
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });
+
+// Export sendDailySummary for external use

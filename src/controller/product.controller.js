@@ -2,10 +2,9 @@ const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
 const XLSX = require("xlsx");
-
+const axios = require("axios");
+require("dotenv").config();
 const sharp = require("sharp");
-
-
 
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
@@ -109,6 +108,80 @@ const createOrder = async (req, res) => {
       .json({ message: "An error occurred while creating the order." });
   } finally {
     connection.release();
+  }
+};
+
+/* ---------------- TELEGRAM HELPERS ---------------- */
+
+const TELEGRAM_API = `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}`;
+
+async function sendTelegramMessage(text) {
+  await axios.post(`${TELEGRAM_API}/sendMessage`, {
+    chat_id: process.env.TELEGRAM_CHAT_ID,
+    text,
+  });
+}
+
+async function sendTelegramPhoto(photoUrl, caption = "") {
+  await axios.post(`${TELEGRAM_API}/sendPhoto`, {
+    chat_id: process.env.TELEGRAM_CHAT_ID,
+    photo: photoUrl,
+    caption,
+  });
+}
+
+/* ---------------- TELEGRAM-ONLY ORDER ---------------- */
+
+const sendOrderToTelegram = async (req, res) => {
+  const { order, products, invoice } = req.body;
+
+  if (!order || !products || !invoice) {
+    return res
+      .status(400)
+      .json({ message: "Order, products, and invoice data are required." });
+  }
+
+  try {
+    // 1️⃣ Build order text
+    let text = `🛒 NEW ORDER\n\n`;
+    text += `👤 Name: ${order.customer_name}\n`;
+    text += `📞 Phone: ${order.phone}\n`;
+    text += `🏠 Address: ${order.address || "N/A"}\n\n`;
+
+    let total = 0;
+    for (const product of products) {
+      const productTotal = product.total_price || product.price * product.qty;
+      total += productTotal;
+
+      text += `• ${product.product_name || product.name} x${product.qty} = $${productTotal}\n`;
+
+      // Optional diamond details
+      if (Array.isArray(product.diamonds) && product.diamonds.length > 0) {
+        product.diamonds.forEach((d, i) => {
+          text += `   - Diamond ${i + 1}: ${d.weightDiamond || 0}ct, $${d.totalPriceDiamond || 0}\n`;
+        });
+      }
+    }
+
+    text += `\n💰 Total Payment: $${invoice.totalpayment || total}`;
+    text += `\nDeposit: $${invoice.deposit || 0}`;
+    text += `\nRemaining: $${invoice.lack_of_money || 0}`;
+
+    // 2️⃣ Send main order text
+    await sendTelegramMessage(text);
+
+    // 3️⃣ Send product images (if any)
+    for (const product of products) {
+      if (product.image) {
+        const caption = `${product.product_name || product.name}\nQty: ${product.qty}\nPrice: $${product.total_price}`;
+        await sendTelegramPhoto(product.image, caption);
+      }
+    }
+
+    res.status(200).json({ message: "Order sent to Telegram successfully!" });
+  } catch (err) {
+    console.error("Error sending order to Telegram:", err);
+    res.status(500).json({ message: "Failed to send order to Telegram." });
   }
 };
 
@@ -409,7 +482,7 @@ const getProductSuggestions = async (req, res) => {
       ORDER BY product_name ASC
       LIMIT 8
       `,
-      [`%${q}%`]
+      [`%${q}%`],
     );
 
     res.json(rows);
@@ -716,7 +789,14 @@ const getOne = async (req, res) => {
 
 const update = async (req, res) => {
   const { id } = req.params;
-  const { product_id, product_name, weight, details, category_id, best_seller } = req.body;
+  const {
+    product_id,
+    product_name,
+    weight,
+    details,
+    category_id,
+    best_seller,
+  } = req.body;
   // const newImage = req.file ? `/uploads/products/${req.file.filename}` : null;
 
   if (!product_name && !weight && !newImage) {
@@ -779,7 +859,6 @@ const update = async (req, res) => {
       updates.push("best_seller = ?");
       params.push(best_seller);
     }
-
 
     if (product_id) {
       updates.push("product_id = ?");
@@ -1057,7 +1136,44 @@ const createByExcel = async (req, res) => {
   }
 };
 
+const sendDailySummary = async () => {
+  try {
+    // Query today's unique visitors per page
+    const [rows] = await db.query(`
+      SELECT page, COUNT(DISTINCT ip) AS unique_visitors
+      FROM visits
+      WHERE DATE(created_at) = CURDATE()
+      GROUP BY page
+    `);
+
+    if (rows.length === 0) {
+      console.log("No visits today");
+      return;
+    }
+
+    // Build message
+    let message = `📊 Daily Website Visit Summary (${new Date().toLocaleDateString()})\n\n`;
+    rows.forEach((r) => {
+      message += `${r.page}: ${r.unique_visitors} unique visitors\n`;
+    });
+
+    // Send to Telegram
+    await axios.post(
+      `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+      {
+        chat_id: process.env.TELEGRAM_CHAT_ID,
+        text: message,
+      },
+    );
+
+    console.log("✅ Daily summary sent!");
+  } catch (err) {
+    console.error("Error sending daily summary:", err.message);
+  }
+};
+
 module.exports = {
+  sendDailySummary,
   getProductSuggestions,
   create,
   getall,
@@ -1072,4 +1188,5 @@ module.exports = {
   getallProduct,
   createByExcel,
   getRelatedByCategory,
+  sendOrderToTelegram,
 };
