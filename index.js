@@ -57,7 +57,9 @@ const categories = require("./src/route/categories.route");
 const invoice = require("./src/route/invoice.route");
 const customers = require("./src/route/customer.route");
 const moives = require("./src/route/movie.route");
+const order = require("./src/route/order.route");
 invoice(app);
+// order(app);
 moives(app);
 customers(app);
 categories(app);
@@ -489,40 +491,65 @@ async function sendPhoto(photoUrl, caption = "") {
 
 app.post("/api/order", async (req, res) => {
   try {
-    const { customer_name, phone, cart } = req.body;
+    const { cartItems, customerInfo, invoiceInfo } = req.body;
 
     // Validation
-    if (!customer_name || !phone || !cart || cart.length === 0) {
+    if (!customerInfo || !customerInfo) {
       return res.status(400).json({ message: "Invalid order data" });
     }
 
     // Build summary
     let summary = `🛒 NEW ORDER\n\n`;
-    summary += `👤 Name: ${customer_name}\n`;
-    summary += `📞 Phone: ${phone}\n\n`;
+    summary += `========================================\n\n`;
+    summary += `👤 Name: ${customerInfo.customer_name}\n`;
+    summary += `📞 Phone: ${customerInfo.phone}\n`;
+    summary += ` Addrees: ${customerInfo.address}\n\n`;
+    summary += `========================================\n\n`;
 
     let total = 0;
-    for (const item of cart) {
+    for (const item of cartItems) {
       const sub = item.price * item.qty;
       total += sub;
-      summary += `• ${item.name} x${item.qty} = $${sub}\n`;
+      summary += `• ${item.product_name.slice(0, 10)} x${item.qty} (${item.product_id}) = $${sub}\n`;
     }
-    summary += `\n💰 Total: $${total}`;
+    summary += `\n💰 Total: $${total} \n\n`;
+    summary += `========================================\n\n`;
+    summary += ` Remark: ${customerInfo.remark}\n`;
+
+
 
     // Send summary to Telegram
     await sendMessage(summary);
+    // res.json({ success: true });
+    const telegramRedirect =
+      "https://t.me/MengkorngDev?text=" +
+      encodeURIComponent("Hello! I just sent my order successfully 🙏");
+
+    res.json({
+      success: true,
+      message: " ការបញ្ជាទិញរបស់អ្នកត្រូវបានផ្ញើដោយជោគជ័យ! យើងនឹងទាក់ទងអ្នកក្នុងពេលឆាប់ៗនេះតាមរយៈ Telegram",
+      redirect_url: telegramRedirect,
+    });
 
     // Send images for each product
-    for (const item of cart) {
+    for (const item of cartItems) {
       if (item.image) {
         await sendPhoto(
           item.image,
-          `${item.name}\nQty: ${item.qty}\nPrice: $${item.price}`,
+          `${item.product_name}\nQty: ${item.qty}\nPrice: $${item.product_id}`,
         );
       }
     }
+    // res.json({ success: true });
 
-    res.json({ success: true });
+
+    res.json({
+      success: true,
+      message: "✅ Your order has been sent successfully! We will contact you shortly via Telegram.",
+      redirect_url: telegramRedirect,
+    });
+
+
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to send order" });

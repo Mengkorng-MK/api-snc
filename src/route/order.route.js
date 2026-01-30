@@ -24,7 +24,7 @@ function verifyToken(req, res, next) {
 }
 
 const order = (app) => {
-  app.post("/api/create-order", verifyToken, create_order.create);
+  app.post("/api/create-order", create_order.create);
 };
 
 module.exports = order;
