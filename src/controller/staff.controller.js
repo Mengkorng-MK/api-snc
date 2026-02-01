@@ -1,0 +1,405 @@
+// controller/staff.controller.js
+const db = require("../util/db");
+
+// Helper function to generate staff code
+const generateStaffCode = async () => {
+  const [rows] = await db.query(
+    "SELECT staff_code FROM staff ORDER BY id DESC LIMIT 1",
+  );
+
+  if (rows.length === 0) {
+    return "STF0001";
+  }
+
+  const lastCode = rows[0].staff_code;
+  const number = parseInt(lastCode.replace("STF", "")) + 1;
+  return "STF" + number.toString().padStart(4, "0");
+};
+
+const getAll = async (req, res) => {
+  try {
+    const { status, department, position, page = 1, limit = 10 } = req.query;
+
+    let whereConditions = [];
+    let params = [];
+
+    if (status) {
+      whereConditions.push("status = ?");
+      params.push(status);
+    }
+
+    if (department) {
+      whereConditions.push("department = ?");
+      params.push(department);
+    }
+
+    if (position) {
+      whereConditions.push("position = ?");
+      params.push(position);
+    }
+
+    const whereClause =
+      whereConditions.length > 0
+        ? "WHERE " + whereConditions.join(" AND ")
+        : "";
+
+    // Get total count
+    const [countResult] = await db.query(
+      `SELECT COUNT(*) as total FROM staff ${whereClause}`,
+      params,
+    );
+
+    const total = countResult[0].total;
+    const offset = (page - 1) * limit;
+
+    // Get paginated data
+    const [rows] = await db.query(
+      `SELECT * FROM staff 
+       ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`,
+      [...params, parseInt(limit), parseInt(offset)],
+    );
+
+    res.json({
+      data: rows,
+      pagination: {
+        total,
+        page: parseInt(page),
+        limit: parseInt(limit),
+        totalPages: Math.ceil(total / limit),
+      },
+    });
+  } catch (err) {
+    console.error("Get all staff error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch staff", details: err.message });
+  }
+};
+
+const getById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [rows] = await db.query("SELECT * FROM staff WHERE id = ?", [id]);
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: "Staff not found" });
+    }
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error("Get staff by ID error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch staff", details: err.message });
+  }
+};
+
+const create = async (req, res) => {
+  try {
+    const {
+      first_name,
+      last_name,
+      gender,
+      date_of_birth,
+      phone,
+      email,
+      address,
+      position,
+      department,
+      employment_type,
+      hire_date,
+      base_salary,
+      salary_type,
+      emergency_contact_name,
+      emergency_contact_phone,
+      emergency_contact_relationship,
+    } = req.body;
+
+    // Generate staff code
+    const staff_code = await generateStaffCode();
+
+    // Handle file upload
+    const profile_image = req.file ? req.file.filename : null;
+
+    const [result] = await db.query(
+      `INSERT INTO staff (
+        staff_code, first_name, last_name, gender, date_of_birth,
+        phone, email, address, profile_image, position, department,
+        employment_type, hire_date, base_salary, salary_type,
+        emergency_contact_name, emergency_contact_phone, 
+        emergency_contact_relationship, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      [
+        staff_code,
+        first_name,
+        last_name,
+        gender,
+        date_of_birth,
+        phone,
+        email,
+        address,
+        profile_image,
+        position,
+        department,
+        employment_type,
+        hire_date,
+        base_salary,
+        salary_type,
+        emergency_contact_name,
+        emergency_contact_phone,
+        emergency_contact_relationship,
+      ],
+    );
+
+    // Initialize leave balance for the current year
+    const currentYear = new Date().getFullYear();
+    await db.query(`INSERT INTO leave_balance (staff_id, year) VALUES (?, ?)`, [
+      result.insertId,
+      currentYear,
+    ]);
+
+    res.status(201).json({
+      message: "Staff created successfully",
+      id: result.insertId,
+      staff_code,
+    });
+  } catch (err) {
+    console.error("Create staff error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to create staff", details: err.message });
+  }
+};
+
+const update = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      first_name,
+      last_name,
+      gender,
+      date_of_birth,
+      phone,
+      email,
+      address,
+      position,
+      department,
+      employment_type,
+      base_salary,
+      salary_type,
+      status,
+      emergency_contact_name,
+      emergency_contact_phone,
+      emergency_contact_relationship,
+    } = req.body;
+
+    // Handle file upload
+    const profile_image = req.file ? req.file.filename : undefined;
+
+    let updateFields = [];
+    let params = [];
+
+    if (first_name !== undefined) {
+      updateFields.push("first_name = ?");
+      params.push(first_name);
+    }
+    if (last_name !== undefined) {
+      updateFields.push("last_name = ?");
+      params.push(last_name);
+    }
+    if (gender !== undefined) {
+      updateFields.push("gender = ?");
+      params.push(gender);
+    }
+    if (date_of_birth !== undefined) {
+      updateFields.push("date_of_birth = ?");
+      params.push(date_of_birth);
+    }
+    if (phone !== undefined) {
+      updateFields.push("phone = ?");
+      params.push(phone);
+    }
+    if (email !== undefined) {
+      updateFields.push("email = ?");
+      params.push(email);
+    }
+    if (address !== undefined) {
+      updateFields.push("address = ?");
+      params.push(address);
+    }
+    if (profile_image !== undefined) {
+      updateFields.push("profile_image = ?");
+      params.push(profile_image);
+    }
+    if (position !== undefined) {
+      updateFields.push("position = ?");
+      params.push(position);
+    }
+    if (department !== undefined) {
+      updateFields.push("department = ?");
+      params.push(department);
+    }
+    if (employment_type !== undefined) {
+      updateFields.push("employment_type = ?");
+      params.push(employment_type);
+    }
+    if (base_salary !== undefined) {
+      updateFields.push("base_salary = ?");
+      params.push(base_salary);
+    }
+    if (salary_type !== undefined) {
+      updateFields.push("salary_type = ?");
+      params.push(salary_type);
+    }
+    if (status !== undefined) {
+      updateFields.push("status = ?");
+      params.push(status);
+    }
+    if (emergency_contact_name !== undefined) {
+      updateFields.push("emergency_contact_name = ?");
+      params.push(emergency_contact_name);
+    }
+    if (emergency_contact_phone !== undefined) {
+      updateFields.push("emergency_contact_phone = ?");
+      params.push(emergency_contact_phone);
+    }
+    if (emergency_contact_relationship !== undefined) {
+      updateFields.push("emergency_contact_relationship = ?");
+      params.push(emergency_contact_relationship);
+    }
+
+    if (updateFields.length === 0) {
+      return res.status(400).json({ error: "No fields to update" });
+    }
+
+    params.push(id);
+
+    const [result] = await db.query(
+      `UPDATE staff SET ${updateFields.join(", ")} WHERE id = ?`,
+      params,
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Staff not found" });
+    }
+
+    res.json({ message: "Staff updated successfully" });
+  } catch (err) {
+    console.error("Update staff error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to update staff", details: err.message });
+  }
+};
+
+const deleteStaff = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const [result] = await db.query("DELETE FROM staff WHERE id = ?", [id]);
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Staff not found" });
+    }
+
+    res.json({ message: "Staff deleted successfully" });
+  } catch (err) {
+    console.error("Delete staff error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to delete staff", details: err.message });
+  }
+};
+
+const search = async (req, res) => {
+  try {
+    const { keyword } = req.params;
+
+    const [rows] = await db.query(
+      `SELECT * FROM staff 
+       WHERE first_name LIKE ? 
+       OR last_name LIKE ? 
+       OR staff_code LIKE ?
+       OR phone LIKE ?
+       OR email LIKE ?
+       ORDER BY first_name`,
+      [
+        `%${keyword}%`,
+        `%${keyword}%`,
+        `%${keyword}%`,
+        `%${keyword}%`,
+        `%${keyword}%`,
+      ],
+    );
+
+    res.json(rows);
+  } catch (err) {
+    console.error("Search staff error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to search staff", details: err.message });
+  }
+};
+
+const getByDepartment = async (req, res) => {
+  try {
+    const { department } = req.params;
+
+    const [rows] = await db.query(
+      'SELECT * FROM staff WHERE department = ? AND status = "active" ORDER BY first_name',
+      [department],
+    );
+
+    res.json(rows);
+  } catch (err) {
+    console.error("Get by department error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch staff", details: err.message });
+  }
+};
+
+const getDepartments = async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      'SELECT DISTINCT department FROM staff WHERE status = "active" ORDER BY department',
+    );
+
+    res.json(rows.map((r) => r.department));
+  } catch (err) {
+    console.error("Get departments error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch departments", details: err.message });
+  }
+};
+
+const getPositions = async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      'SELECT DISTINCT position FROM staff WHERE status = "active" ORDER BY position',
+    );
+
+    res.json(rows.map((r) => r.position));
+  } catch (err) {
+    console.error("Get positions error:", err);
+    res
+      .status(500)
+      .json({ error: "Failed to fetch positions", details: err.message });
+  }
+};
+
+module.exports = {
+  getAll,
+  getById,
+  create,
+  update,
+  delete: deleteStaff,
+  search,
+  getByDepartment,
+  getDepartments,
+  getPositions,
+};

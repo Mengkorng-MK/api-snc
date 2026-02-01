@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
 const create = async (req, res) => {
-  const { name, description } = req.body;
+  const { name, description, special } = req.body;
 
   if (!name) {
     return res.status(400).json({

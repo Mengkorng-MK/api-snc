@@ -58,8 +58,12 @@ const invoice = require("./src/route/invoice.route");
 const customers = require("./src/route/customer.route");
 const moives = require("./src/route/movie.route");
 const order = require("./src/route/order.route");
+const summary = require("./src/route/report.route");
+const staff = require("./src/route/staff.route");
 invoice(app);
-// order(app);
+order(app);
+staff(app);
+summary(app);
 moives(app);
 customers(app);
 categories(app);
@@ -516,8 +520,6 @@ app.post("/api/order", async (req, res) => {
     summary += `========================================\n\n`;
     summary += ` Remark: ${customerInfo.remark}\n`;
 
-
-
     // Send summary to Telegram
     await sendMessage(summary);
     // res.json({ success: true });
@@ -527,7 +529,8 @@ app.post("/api/order", async (req, res) => {
 
     res.json({
       success: true,
-      message: " ការបញ្ជាទិញរបស់អ្នកត្រូវបានផ្ញើដោយជោគជ័យ! យើងនឹងទាក់ទងអ្នកក្នុងពេលឆាប់ៗនេះតាមរយៈ Telegram",
+      message:
+        " ការបញ្ជាទិញរបស់អ្នកត្រូវបានផ្ញើដោយជោគជ័យ! យើងនឹងទាក់ទងអ្នកក្នុងពេលឆាប់ៗនេះតាមរយៈ Telegram",
       redirect_url: telegramRedirect,
     });
 
@@ -542,14 +545,12 @@ app.post("/api/order", async (req, res) => {
     }
     // res.json({ success: true });
 
-
     res.json({
       success: true,
-      message: "✅ Your order has been sent successfully! We will contact you shortly via Telegram.",
+      message:
+        "✅ Your order has been sent successfully! We will contact you shortly via Telegram.",
       redirect_url: telegramRedirect,
     });
-
-
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to send order" });
