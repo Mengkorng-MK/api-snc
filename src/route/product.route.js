@@ -57,6 +57,7 @@ const product = (app) => {
     product_controller.cutStockProduct,
   );
   app.post("/api/orderProducts", product_controller.createOrder);
+  app.post("/api/orderProducts2", product_controller.createOrder2);
   app.post("/api/diamond", product_controller.createDiamond);
   app.put("/api/product/:id", uploadProducts, product_controller.update);
   app.delete("/api/product/:id", product_controller.remove);

@@ -3,14 +3,15 @@ const db = require("../util/db");
 exports.getHomeData = async (req, res) => {
   try {
     // Run queries in parallel (faster)
-    const [[customerCommend], [featuredCollections], [bestSeller]] =
+    // const [[customerCommend], [featuredCollections], [bestSeller]] =
+    const [ [featuredCollections], [bestSeller]] =
       await Promise.all([
-        db.execute(`
-        SELECT customer_id, name, description
-        FROM customers
-        ORDER BY customer_id DESC
-        LIMIT 6
-      `),
+        //   db.execute(`
+        //   SELECT customer_id, name, description
+        //   FROM customers
+        //   ORDER BY customer_id DESC
+        //   LIMIT 6
+        // `),
 
         db.execute(`
         SELECT id, name, image
@@ -29,7 +30,7 @@ exports.getHomeData = async (req, res) => {
 
     res.json({
       data: {
-        customer_commend: customerCommend,
+        // customer_commend: customerCommend,
         featured_collections: featuredCollections,
         best_seller: bestSeller,
       },

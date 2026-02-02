@@ -110,6 +110,166 @@ const createOrder = async (req, res) => {
     connection.release();
   }
 };
+const createOrder2 = async (req, res) => {
+  const { order, products, invoice } = req.body;
+
+  if (!order || !products || !invoice) {
+    return res.status(400).json({
+      message: "Order, products, and invoice data are required.",
+    });
+  }
+
+  const connection = await db.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    // 1️⃣ Find or Create Customer by phone
+    let customerId;
+
+    const [existingCustomer] = await connection.query(
+      "SELECT customer_id FROM customers WHERE phone = ?",
+      [order.phone],
+    );
+
+    if (existingCustomer.length) {
+      customerId = existingCustomer[0].customer_id;
+    } else {
+      const [newCustomer] = await connection.query(
+        `INSERT INTO customers 
+        (customer_code, full_name, phone, address)
+        VALUES (CONCAT('CUS', FLOOR(RAND()*99999)), ?, ?, ?)`,
+        [order.customer_name, order.phone, order.address],
+      );
+
+      customerId = newCustomer.insertId;
+
+      await connection.query(
+        "INSERT INTO customer_loyalty (customer_id) VALUES (?)",
+        [customerId],
+      );
+    }
+
+    // 2️⃣ Insert Order with customer_id
+    const [orderResult] = await connection.query(
+      "INSERT INTO orders (customer_id, created_at) VALUES (?, NOW())",
+      [customerId],
+    );
+
+    const orderId = orderResult.insertId;
+
+    // 3️⃣ Insert order details (your old logic keep same)
+    for (const product of products) {
+      const [detailResult] = await connection.query(
+        `INSERT INTO order_details (
+          order_id, product_id, qty, weight, price, total_price,
+          totalPrice_of_product, weightDiamond, qtyDiamond,
+          total_order_price_of_product, sizeDiamond, typeDiamond,
+          unit_priceDiamond, totalPriceDiamond
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          orderId,
+          product.product_id,
+          product.qty,
+          product.weight,
+          product.price,
+          product.total_price,
+          product.totalPrice_of_product,
+          product.weightDiamond || null,
+          product.qtyDiamond || null,
+          product.total_order_price_of_product || null,
+          product.sizeDiamond || null,
+          product.typeDiamond || null,
+          product.unit_priceDiamond || null,
+          product.totalPriceDiamond || null,
+        ],
+      );
+
+      const orderDetailId = detailResult.insertId;
+
+      if (Array.isArray(product.diamonds)) {
+        for (const diamond of product.diamonds) {
+          await connection.query(
+            `INSERT INTO order_diamonds (
+              order_detail_id, weightDiamond, sizeDiamond, qtyDiamond,
+              unit_priceDiamond, total_price_of_Diamond,
+              typeDiamond, totalPriceDiamond,
+              discountType, discountValue
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              orderDetailId,
+              diamond.weightDiamond || null,
+              diamond.sizeDiamond || null,
+              diamond.qtyDiamond || null,
+              diamond.unit_priceDiamond || null,
+              diamond.total_price_of_Diamond || null,
+              diamond.typeDiamond || null,
+              diamond.totalPriceDiamond || null,
+              diamond.discountType || null,
+              diamond.discountValue || null,
+            ],
+          );
+        }
+      }
+    }
+
+    // 4️⃣ Insert Invoice
+    await connection.query(
+      `INSERT INTO invoice (
+        order_id, deposit, lack_of_money, date_invoice,
+        discount, discount_money, totalpayment,
+        fees, feesDiscountType, feesDiscountValue, totalFeesPriceDiscount
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        orderId,
+        invoice.deposit,
+        invoice.lack_of_money,
+        invoice.date_invoice,
+        invoice.discount,
+        invoice.discount_money,
+        invoice.totalpayment,
+        invoice.fees,
+        invoice.feesDiscountType,
+        invoice.feesDiscountValue,
+        invoice.totalFeesPriceDiscount,
+      ],
+    );
+
+    // 5️⃣ Update Loyalty (important)
+    await connection.query(
+      `UPDATE customer_loyalty
+       SET 
+         total_spent = total_spent + ?,
+         points = points + FLOOR(? / 10)
+       WHERE customer_id = ?`,
+      [invoice.totalpayment, invoice.totalpayment, customerId],
+    );
+
+    // Update level
+    await connection.query(`
+      UPDATE customer_loyalty
+      SET level =
+        CASE
+          WHEN total_spent > 20000 THEN 'VVIP'
+          WHEN total_spent > 5000 THEN 'VIP'
+          ELSE 'Normal'
+        END
+      WHERE customer_id = ${customerId}
+    `);
+
+    await connection.commit();
+
+    res.status(201).json({
+      message: "Order created successfully!",
+      orderId,
+    });
+  } catch (error) {
+    await connection.rollback();
+    res.status(500).json({ message: error.message });
+  } finally {
+    connection.release();
+  }
+};
 
 /* ---------------- TELEGRAM HELPERS ---------------- */
 
@@ -1185,6 +1345,7 @@ module.exports = {
   getallPublic,
   createDiamond,
   createOrder,
+  createOrder2,
   getallProduct,
   createByExcel,
   getRelatedByCategory,
