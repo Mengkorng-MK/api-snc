@@ -55,3 +55,47 @@ module.exports = {
   execute: (...args) => pool.execute(...args),
   getConnection: () => pool.getConnection(),
 };
+
+// const mysql = require("mysql2/promise"); // Use promise-based mysql2
+// const dotenv = require("dotenv");
+// dotenv.config();
+
+// // Create Connection Pool
+// const db = mysql.createPool({
+//   host: process.env.DB_HOST_PROD,
+//   user: process.env.DB_USER_PROD,
+//   password: process.env.DB_PASS_PROD,
+//   database: process.env.DB_NAME_PROD,
+//   port: process.env.DB_PORT_PROD,
+//   waitForConnections: true,
+//   connectionLimit: 5, // Set connection limit
+//   queueLimit: 0,
+//   dateStrings: true, // Retus
+// });
+// // const db = mysql.createPool({
+// //   host: "localhost", // Change this if your database is hosted elsewhere
+// //   user: "root", // Replace with your database username
+
+// //   password: "", // Replace with your database password
+// //   database: "jewelry", // Your database name
+// // });
+// // Function to test the connection
+// async function testConnection() {
+//   let connection;
+//   try {
+//     connection = await db.getConnection();
+//     console.log("Connected to MySQL database.");
+//   } catch (err) {
+//     console.error("Database connection error:", err);
+//     process.exit(1); // Exit the application if there’s a connection error
+//   } finally {
+//     if (connection) {
+//       connection.release(); // Release the connection back to the pool
+//     }
+//   }
+// }
+
+// // Call the test connection function
+// testConnection();
+
+// module.exports = db;

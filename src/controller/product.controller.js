@@ -1,10 +1,11 @@
 const db = require("../util/db");
-const fs = require("fs");
-const path = require("path");
+// const fs = require("fs");
+// const path = require("path");
 const XLSX = require("xlsx");
 const axios = require("axios");
 require("dotenv").config();
-const sharp = require("sharp");
+// const sharp = require("sharp");
+const cloudinary = require('../../cloudinary');
 
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
@@ -345,16 +346,107 @@ const sendOrderToTelegram = async (req, res) => {
   }
 };
 
+// const create = async (req, res) => {
+//   const { product_id, product_name, weight, details, category_id } = req.body;
+
+//   if (!product_name) {
+//     return res.status(400).json({
+//       Error: true,
+//       message: "សូមបញ្ជូលឈ្មោះផលិតផល!",
+//     });
+//   } else if (!weight) {
+//     return res.status(400).json({
+//       Error: true,
+//       message: "សូមបញ្ជូលទម្ងន់ផលិតផល!",
+//     });
+//   }
+
+//   const checkProductSql =
+//     "SELECT * FROM products WHERE product_id = ? AND is_deleted = FALSE";
+//   const insertProductSql = `
+//   INSERT INTO products
+//   (product_id, product_name, weight, image, details,category_id,best_seller, is_deleted)
+//   VALUES ( ?, ?, ?, ?, ?, ?,?, ?)
+// `;
+//   let connection;
+//   let image = null;
+
+//   try {
+//     connection = await db.getConnection();
+
+//     if (product_id && product_id.trim() !== "") {
+//       const [rows] = await connection.query(checkProductSql, [product_id]);
+//       if (rows.length > 0) {
+//         return res.status(201).json({
+//           status: "success",
+//           Error: true,
+//           message: `ផលិតផលដែលមានលេខកូដ ${product_id} នេះមានរួចហើយ.`,
+//         });
+//       }
+//     }
+//     // 2️⃣ Process & compress image
+//     if (req.file) {
+//       const uploadDir = path.join(__dirname, "../../uploads/products");
+//       if (!fs.existsSync(uploadDir)) {
+//         fs.mkdirSync(uploadDir, { recursive: true });
+//       }
+
+//       const filename =
+//         Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+//       const outputPath = path.join(uploadDir, filename);
+
+//       await sharp(req.file.buffer)
+//         .resize({ width: 800 }) // resize
+//         .jpeg({ quality: 70 }) // compress
+//         .toFile(outputPath);
+
+//       image = `/uploads/products/${filename}`;
+//     }
+//     const params = [
+//       product_id,
+//       product_name,
+//       weight,
+//       image,
+//       details,
+//       category_id,
+//       0, // is_deleted
+//     ];
+//     const [result] = await connection.query(insertProductSql, params);
+//     res.status(201).json({
+//       status: "success",
+//       message: "Data inserted successfully.",
+//       data: {
+//         id: result.insertId,
+//         product_id,
+//         product_name,
+//         weight,
+//         image,
+//         details,
+//         category_id,
+//       },
+//     });
+//   } catch (error) {
+//     console.error("Error in create function:", error);
+//     res.status(500).json({ Error: true, message: error.message });
+//   } finally {
+//     if (connection) connection.release();
+//   }
+// };
+
+////////////////Inset Data to Table Diamonds
+
+
 const create = async (req, res) => {
   const { product_id, product_name, weight, details, category_id } = req.body;
-  // const image = req.file ? `/uploads/products/${req.file.filename}` : null;
 
   if (!product_name) {
     return res.status(400).json({
       Error: true,
       message: "សូមបញ្ជូលឈ្មោះផលិតផល!",
     });
-  } else if (!weight) {
+  }
+
+  if (!weight) {
     return res.status(400).json({
       Error: true,
       message: "សូមបញ្ជូលទម្ងន់ផលិតផល!",
@@ -363,55 +455,61 @@ const create = async (req, res) => {
 
   const checkProductSql =
     "SELECT * FROM products WHERE product_id = ? AND is_deleted = FALSE";
+
   const insertProductSql = `
-  INSERT INTO products
-  (product_id, product_name, weight, image, details,category_id,best_seller, is_deleted)
-  VALUES ( ?, ?, ?, ?, ?, ?,?, ?)
-`;
+    INSERT INTO products
+    (product_id, product_name, weight, image, details, category_id, best_seller, is_deleted)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `;
+
   let connection;
   let image = null;
 
   try {
     connection = await db.getConnection();
 
-    if (product_id && product_id.trim() !== "") {
+    // Check duplicate product_id
+    if (product_id?.trim()) {
       const [rows] = await connection.query(checkProductSql, [product_id]);
       if (rows.length > 0) {
-        return res.status(201).json({
-          status: "success",
+        return res.status(409).json({
           Error: true,
           message: `ផលិតផលដែលមានលេខកូដ ${product_id} នេះមានរួចហើយ.`,
         });
       }
     }
-    // 2️⃣ Process & compress image
+
+    // ✅ Upload image to Cloudinary
     if (req.file) {
-      const uploadDir = path.join(__dirname, "../../uploads/products");
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
-      const filename =
-        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
-      const outputPath = path.join(uploadDir, filename);
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "products",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
 
-      await sharp(req.file.buffer)
-        .resize({ width: 800 }) // resize
-        .jpeg({ quality: 70 }) // compress
-        .toFile(outputPath);
-
-      image = `/uploads/products/${filename}`;
+      image = uploadResult.secure_url;
     }
+
     const params = [
       product_id,
       product_name,
       weight,
       image,
       details,
-      category_id,
+      1,
+      // category_id,
+      0, // best_seller
       0, // is_deleted
     ];
+
     const [result] = await connection.query(insertProductSql, params);
+
     res.status(201).json({
       status: "success",
       message: "Data inserted successfully.",
@@ -433,7 +531,6 @@ const create = async (req, res) => {
   }
 };
 
-////////////////Inset Data to Table Diamonds
 const createDiamond = async (req, res) => {
   const { weight, qty, size, type, unit_price, product_id } = req.body;
 
@@ -947,6 +1044,153 @@ const getOne = async (req, res) => {
 
 // Update an existing product by ID
 
+// const update = async (req, res) => {
+//   const { id } = req.params;
+//   const {
+//     product_id,
+//     product_name,
+//     weight,
+//     details,
+//     category_id,
+//     best_seller,
+//   } = req.body;
+//   // const newImage = req.file ? `/uploads/products/${req.file.filename}` : null;
+
+//   if (!product_name && !weight && !newImage) {
+//     return res.status(400).json({
+//       Error: true,
+//       message: "At least one field is required to update.",
+//     });
+//   }
+
+//   let connection;
+//   let newImage = null;
+//   try {
+//     connection = await db.getConnection();
+
+//     // 1️⃣ Get current image path from DB
+//     const [rows] = await connection.query(
+//       "SELECT image FROM products WHERE id = ? AND is_deleted = FALSE",
+//       [id],
+//     );
+
+//     if (rows.length === 0) {
+//       return res.status(404).json({
+//         Error: true,
+//         message: `Product with ID ${id} not found or deleted.`,
+//       });
+//     }
+
+//     const oldImage = rows[0].image; // e.g., /uploads/products/old.jpg
+
+//     // 2️⃣ Compress & save new image (if uploaded)
+//     if (req.file) {
+//       const uploadDir = path.join(__dirname, "../../uploads/products");
+//       if (!fs.existsSync(uploadDir)) {
+//         fs.mkdirSync(uploadDir, { recursive: true });
+//       }
+
+//       const filename =
+//         Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+//       const outputPath = path.join(uploadDir, filename);
+
+//       await sharp(req.file.buffer)
+//         .resize({ width: 800 })
+//         .jpeg({ quality: 70 })
+//         .toFile(outputPath);
+
+//       newImage = `/uploads/products/${filename}`;
+//     }
+//     // 2️⃣ Prepare updates
+//     const updates = [];
+//     const params = [];
+
+//     const isValidNumber = (val) =>
+//       val !== undefined && val !== null && val !== "" && !isNaN(val);
+
+//     if (product_name) {
+//       updates.push("product_name = ?");
+//       params.push(product_name);
+//     }
+//     if (best_seller) {
+//       updates.push("best_seller = ?");
+//       params.push(best_seller);
+//     }
+
+//     if (product_id) {
+//       updates.push("product_id = ?");
+//       params.push(product_id);
+//     }
+
+//     if (isValidNumber(weight)) {
+//       updates.push("weight = ?");
+//       params.push(Number(weight));
+//     }
+
+//     if (details !== undefined && details !== null) {
+//       updates.push("details = ?");
+//       params.push(details);
+//     }
+//     if (category_id) {
+//       updates.push("category_id = ?");
+//       params.push(category_id);
+//     }
+
+//     if (newImage) {
+//       updates.push("image = ?");
+//       params.push(newImage);
+//     }
+
+//     // Ensure product is not marked deleted
+//     updates.push("is_deleted = ?");
+//     params.push(0);
+
+//     const sql = `UPDATE products SET ${updates.join(
+//       ", ",
+//     )} WHERE id = ? AND is_deleted = FALSE`;
+//     params.push(id);
+
+//     // 3️⃣ Execute update
+//     const [result] = await connection.query(sql, params);
+
+//     if (result.affectedRows === 0) {
+//       return res.status(404).json({
+//         Error: true,
+//         message: `Product with ID ${id} not found or deleted.`,
+//       });
+//     }
+
+//     // 4️⃣ Delete old image if a new one was uploaded
+//     if (newImage && oldImage) {
+//       const oldImagePath = path.join(__dirname, "../../", oldImage);
+//       fs.unlink(oldImagePath, (err) => {
+//         if (err) {
+//           console.warn("⚠️ Could not delete old image:", err.message);
+//         } else {
+//           console.log("✅ Old image deleted:", oldImagePath);
+//         }
+//       });
+//     }
+
+//     res.status(200).json({
+//       message: "Product updated successfully.",
+//       data: {
+//         id,
+//         product_name,
+//         weight,
+//         image: newImage || oldImage,
+//         details,
+//         category_id,
+//       },
+//     });
+//   } catch (error) {
+//     console.error("Error in update function:", error);
+//     res.status(500).json({ Error: true, message: error.message });
+//   } finally {
+//     if (connection) connection.release();
+//   }
+// };
+
 const update = async (req, res) => {
   const { id } = req.params;
   const {
@@ -957,9 +1201,15 @@ const update = async (req, res) => {
     category_id,
     best_seller,
   } = req.body;
-  // const newImage = req.file ? `/uploads/products/${req.file.filename}` : null;
 
-  if (!product_name && !weight && !newImage) {
+  if (
+    !product_name &&
+    !weight &&
+    !details &&
+    !category_id &&
+    !best_seller &&
+    !req.file
+  ) {
     return res.status(400).json({
       Error: true,
       message: "At least one field is required to update.",
@@ -968,43 +1218,54 @@ const update = async (req, res) => {
 
   let connection;
   let newImage = null;
+
   try {
     connection = await db.getConnection();
 
-    // 1️⃣ Get current image path from DB
+    // 1️⃣ Get current image
     const [rows] = await connection.query(
       "SELECT image FROM products WHERE id = ? AND is_deleted = FALSE",
-      [id],
+      [id]
     );
 
     if (rows.length === 0) {
       return res.status(404).json({
         Error: true,
-        message: `Product with ID ${id} not found or deleted.`,
+        message: `Product with ID ${id} not found.`,
       });
     }
 
-    const oldImage = rows[0].image; // e.g., /uploads/products/old.jpg
+    const oldImage = rows[0].image; // Cloudinary URL
 
-    // 2️⃣ Compress & save new image (if uploaded)
+    // 2️⃣ Upload new image to Cloudinary (if exists)
     if (req.file) {
-      const uploadDir = path.join(__dirname, "../../uploads/products");
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
+
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "products",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
+
+      newImage = uploadResult.secure_url;
+
+      // 🔥 Optional: delete old image from Cloudinary
+      if (oldImage && oldImage.includes("cloudinary")) {
+        const publicId = oldImage
+          .split("/")
+          .slice(-2)
+          .join("/")
+          .replace(/\.[^/.]+$/, "");
+
+        await cloudinary.uploader.destroy(publicId);
       }
-
-      const filename =
-        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
-      const outputPath = path.join(uploadDir, filename);
-
-      await sharp(req.file.buffer)
-        .resize({ width: 800 })
-        .jpeg({ quality: 70 })
-        .toFile(outputPath);
-
-      newImage = `/uploads/products/${filename}`;
     }
-    // 2️⃣ Prepare updates
+
+    // 3️⃣ Build update query
     const updates = [];
     const params = [];
 
@@ -1014,10 +1275,6 @@ const update = async (req, res) => {
     if (product_name) {
       updates.push("product_name = ?");
       params.push(product_name);
-    }
-    if (best_seller) {
-      updates.push("best_seller = ?");
-      params.push(best_seller);
     }
 
     if (product_id) {
@@ -1030,13 +1287,19 @@ const update = async (req, res) => {
       params.push(Number(weight));
     }
 
-    if (details !== undefined && details !== null) {
+    if (details !== undefined) {
       updates.push("details = ?");
       params.push(details);
     }
+
     if (category_id) {
       updates.push("category_id = ?");
       params.push(category_id);
+    }
+
+    if (best_seller !== undefined) {
+      updates.push("best_seller = ?");
+      params.push(best_seller);
     }
 
     if (newImage) {
@@ -1044,34 +1307,23 @@ const update = async (req, res) => {
       params.push(newImage);
     }
 
-    // Ensure product is not marked deleted
     updates.push("is_deleted = ?");
     params.push(0);
 
-    const sql = `UPDATE products SET ${updates.join(
-      ", ",
-    )} WHERE id = ? AND is_deleted = FALSE`;
+    const sql = `
+      UPDATE products
+      SET ${updates.join(", ")}
+      WHERE id = ? AND is_deleted = FALSE
+    `;
     params.push(id);
 
-    // 3️⃣ Execute update
+    // 4️⃣ Execute update
     const [result] = await connection.query(sql, params);
 
     if (result.affectedRows === 0) {
       return res.status(404).json({
         Error: true,
-        message: `Product with ID ${id} not found or deleted.`,
-      });
-    }
-
-    // 4️⃣ Delete old image if a new one was uploaded
-    if (newImage && oldImage) {
-      const oldImagePath = path.join(__dirname, "../../", oldImage);
-      fs.unlink(oldImagePath, (err) => {
-        if (err) {
-          console.warn("⚠️ Could not delete old image:", err.message);
-        } else {
-          console.log("✅ Old image deleted:", oldImagePath);
-        }
+        message: `Product with ID ${id} not found.`,
       });
     }
 
@@ -1084,6 +1336,7 @@ const update = async (req, res) => {
         image: newImage || oldImage,
         details,
         category_id,
+        best_seller,
       },
     });
   } catch (error) {
