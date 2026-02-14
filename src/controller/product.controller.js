@@ -718,6 +718,68 @@ const getall = async (req, res) => {
     if (connection) connection.release();
   }
 };
+const getOneProduct = async (req, res) => {
+  // const { product_id } = req.params;
+  const { id } = req.params;
+
+
+  if (!id) {
+    return res.status(400).json({
+      error: true,
+      message: "id is required",
+    });
+  }
+
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+
+    // 1️⃣ Get product
+    const [products] = await connection.query(
+      `
+      SELECT 
+        p.*,
+        c.name as category_name
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      WHERE p.id = ? AND p.is_deleted = FALSE
+      LIMIT 1
+      `,
+      [id]
+    );
+
+    if (products.length === 0) {
+      return res.status(404).json({
+        error: true,
+        message: "Product not found",
+      });
+    }
+
+    const product = products[0];
+
+    // 2️⃣ Get product images
+    const [images] = await connection.query(
+      `SELECT product_id, image FROM product_images WHERE product_id = ?`,
+      [product.product_id]
+    );
+
+    product.images = images.map((img) => img.image);
+
+    res.json({
+      data: product,
+    });
+  } catch (error) {
+    console.error("Error in getOne:", error);
+    res.status(500).json({
+      error: true,
+      message: error.message,
+    });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
 const getProductSuggestions = async (req, res) => {
   const { q } = req.query;
 
@@ -1603,4 +1665,5 @@ module.exports = {
   createByExcel,
   getRelatedByCategory,
   sendOrderToTelegram,
+  getOneProduct
 };

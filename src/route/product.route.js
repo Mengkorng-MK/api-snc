@@ -53,6 +53,7 @@ const product = (app) => {
   app.get("/api/all-product", product_controller.getallProduct);
   app.get("/api/productPublice", product_controller.getall);
   app.get("/api/oneProduct/:id", product_controller.getOne);
+  app.get("/api/product/:id", product_controller.getOneProduct);
   app.post("/api/product", upload.single("image"), product_controller.create);
   app.post(
     "/api/cutStrokProduct",

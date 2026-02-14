@@ -25,6 +25,8 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const saltRounds = 10;
 const path = require("path");
 const axios = require("axios");
+const cloudinary = require('./cloudinary');
+
 // Multer storage config
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -434,33 +436,33 @@ app.post("/upload-images", upload.array("images", 10), async (req, res) => {
       return res.status(400).json({ error: "No images uploaded" });
     }
 
-    const uploadDir = path.join(__dirname, "/uploads/relate_product_images");
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-
     const insertImageSql = `
       INSERT INTO product_images (product_id, image)
       VALUES (?, ?)
     `;
 
-    const promises = req.files.map(async (file) => {
-      const filename =
-        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+    const uploadPromises = req.files.map(async (file) => {
+      // Convert buffer to base64
+      const base64 = file.buffer.toString("base64");
+      const dataURI = `data:${file.mimetype};base64,${base64}`;
 
-      const outputPath = path.join(uploadDir, filename);
+      // Upload to Cloudinary
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "products",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
 
-      await sharp(file.buffer)
-        .resize({ width: 800 })
-        .jpeg({ quality: 70 })
-        .toFile(outputPath);
+      const imageUrl = uploadResult.secure_url;
 
-      const imagePath = `/uploads/relate_product_images/${filename}`;
-
-      return db.query(insertImageSql, [product_id, imagePath]);
+      // Save Cloudinary URL to database
+      return db.query(insertImageSql, [product_id, imageUrl]);
     });
 
-    await Promise.all(promises);
+    await Promise.all(uploadPromises);
 
     res.json({
       message: "Images uploaded successfully",
@@ -471,6 +473,7 @@ app.post("/upload-images", upload.array("images", 10), async (req, res) => {
     res.status(500).json({ error: "Server error" });
   }
 });
+
 
 /* ---------------- TELEGRAM HELPERS ---------------- */
 
