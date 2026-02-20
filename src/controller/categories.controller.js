@@ -2,6 +2,8 @@ const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
+const cloudinary = require('../../cloudinary');
+
 const create = async (req, res) => {
   const { name, description, special } = req.body;
 
@@ -32,22 +34,38 @@ const create = async (req, res) => {
     }
 
     // 2️⃣ Process & compress image
+    // if (req.file) {
+    //   const uploadDir = path.join(__dirname, "../../uploads/categories");
+    //   if (!fs.existsSync(uploadDir)) {
+    //     fs.mkdirSync(uploadDir, { recursive: true });
+    //   }
+
+    //   const filename =
+    //     Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+    //   const outputPath = path.join(uploadDir, filename);
+
+    //   await sharp(req.file.buffer)
+    //     .resize({ width: 800 }) // resize
+    //     .jpeg({ quality: 70 }) // compress
+    //     .toFile(outputPath);
+
+    //   image = `/uploads/categories/${filename}`;
+    // }
+    // ✅ Upload image to Cloudinary
     if (req.file) {
-      const uploadDir = path.join(__dirname, "../../uploads/categories");
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-      }
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
-      const filename =
-        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
-      const outputPath = path.join(uploadDir, filename);
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "catagory",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
 
-      await sharp(req.file.buffer)
-        .resize({ width: 800 }) // resize
-        .jpeg({ quality: 70 }) // compress
-        .toFile(outputPath);
-
-      image = `/uploads/categories/${filename}`;
+      image = uploadResult.secure_url;
     }
 
     // 3️⃣ Insert category
@@ -129,25 +147,54 @@ const update = async (req, res) => {
       });
     }
 
-    const oldImage = rows[0].image;
+
 
     // 2️⃣ Compress & save new image (if uploaded)
+    // if (req.file) {
+    //   const uploadDir = path.join(__dirname, "../../uploads/categories");
+    //   if (!fs.existsSync(uploadDir)) {
+    //     fs.mkdirSync(uploadDir, { recursive: true });
+    //   }
+
+    //   const filename =
+    //     Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
+    //   const outputPath = path.join(uploadDir, filename);
+
+    //   await sharp(req.file.buffer)
+    //     .resize({ width: 800 })
+    //     .jpeg({ quality: 70 })
+    //     .toFile(outputPath);
+
+    //   newImage = `/uploads/categories/${filename}`;
+    // }
+    const oldImage = rows[0].image; // Cloudinary URL
+
+    // 2️⃣ Upload new image to Cloudinary (if exists)
     if (req.file) {
-      const uploadDir = path.join(__dirname, "../../uploads/categories");
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
+
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "catagory",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
+
+      newImage = uploadResult.secure_url;
+
+      // 🔥 Optional: delete old image from Cloudinary
+      if (oldImage && oldImage.includes("cloudinary")) {
+        const publicId = oldImage
+          .split("/")
+          .slice(-2)
+          .join("/")
+          .replace(/\.[^/.]+$/, "");
+
+        await cloudinary.uploader.destroy(publicId);
       }
-
-      const filename =
-        Date.now() + "-" + Math.round(Math.random() * 1e9) + ".jpg";
-      const outputPath = path.join(uploadDir, filename);
-
-      await sharp(req.file.buffer)
-        .resize({ width: 800 })
-        .jpeg({ quality: 70 })
-        .toFile(outputPath);
-
-      newImage = `/uploads/categories/${filename}`;
     }
 
     // 3️⃣ Build update query
