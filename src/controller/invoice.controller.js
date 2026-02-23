@@ -71,56 +71,57 @@ const getAllInvoices = async (req, res) => {
 
     // Fetch invoice + product + diamond info
     const [rows] = await connection.query(`
-      SELECT 
-        i.id AS invoice_id,
-        i.date_invoice,
-        i.totalpayment,
-        i.discount,
-        i.discount_money,
-        i.deposit,
-        i.lack_of_money,
-        i.fees,
-        i.feesDiscountType,
-        i.feesDiscountValue,
-        i.totalFeesPriceDiscount,
-        o.customer_name,
-        o.phone,
-        o.address,
-        od.price,
-        od.total_price,
-        od.totalPrice_of_product,
-        od.total_order_price_of_product,
-        od.weight,
-        od.qty,
-        
+  SELECT 
+    i.id AS invoice_id,
+    i.date_invoice,
+    i.totalpayment,
+    i.discount,
+    i.discount_money,
+    i.deposit,
+    i.lack_of_money,
+    i.fees,
+    i.feesDiscountType,
+    i.feesDiscountValue,
+    i.totalFeesPriceDiscount,
 
-        od.product_id,
-        p.product_name,
-        COALESCE(p.product_name, 'Deleted Product') AS product_name,
+    -- Customer info from customers table
+    c.full_name,
+    c.phone,
+    c.address,
 
+    od.price,
+    od.total_price,
+    od.totalPrice_of_product,
+    od.total_order_price_of_product,
+    od.weight,
+    od.qty,
 
-        d.qtyDiamond,
-        d.weightDiamond,
-        d.sizeDiamond,
-        d.typeDiamond,
-        d.unit_priceDiamond,
-        d.totalPriceDiamond,
-        d.total_price_of_Diamond,
-        d.discountType,
-        d.discountValue
+    od.product_id,
+    COALESCE(p.product_name, 'Deleted Product') AS product_name,
 
-      FROM invoice i
-      INNER JOIN orders o 
-        ON i.order_id = o.order_id
-      INNER JOIN order_details od 
-        ON od.order_id = o.order_id
-      LEFT JOIN products p 
-        ON p.product_id = od.product_id
-      LEFT JOIN order_diamonds d 
-        ON d.order_detail_id = od.order_detail_id
-      ORDER BY i.id DESC
-    `);
+    d.qtyDiamond,
+    d.weightDiamond,
+    d.sizeDiamond,
+    d.typeDiamond,
+    d.unit_priceDiamond,
+    d.totalPriceDiamond,
+    d.total_price_of_Diamond,
+    d.discountType,
+    d.discountValue
 
+  FROM invoice i
+  INNER JOIN orders o 
+    ON i.order_id = o.order_id
+  INNER JOIN order_details od 
+    ON od.order_id = o.order_id
+  LEFT JOIN products p 
+    ON p.product_id = od.product_id
+  LEFT JOIN order_diamonds d 
+    ON d.order_detail_id = od.order_detail_id
+  LEFT JOIN customers c
+    ON c.customer_id = o.customer_id
+  ORDER BY i.id DESC
+`);
     if (!rows.length) return res.json({ list: [] });
 
     // Group into invoices
@@ -140,7 +141,7 @@ const getAllInvoices = async (req, res) => {
           feesDiscountType: rows[0].feesDiscountType,
           feesDiscountValue: rows[0].feesDiscountValue,
           totalFeesPriceDiscount: rows[0].totalFeesPriceDiscount,
-          customer_name: row.customer_name,
+          customer_name: row.full_name,
           phone: row.phone,
           address: row.address,
           products: [],

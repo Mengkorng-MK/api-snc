@@ -83,7 +83,7 @@ const transporter = nodemailer.createTransport({
 app.get("/", async (req, res) => {
   res.json({ message: "HI node js express" });
 });
-app.post("/register", async (req, res) => {
+app.post("/api/register", async (req, res) => {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -109,7 +109,7 @@ app.post("/register", async (req, res) => {
     res.status(500).json({ error: "Server error." });
   }
 });
-app.post("/login", async (req, res) => {
+app.post("/api/login", async (req, res) => {
   const { email, password } = req.body;
 
   // Validate input
@@ -155,7 +155,7 @@ app.post("/login", async (req, res) => {
     if (connection) connection.release(); // Ensure the connection is released
   }
 });
-app.post("/forgot-password", (req, res) => {
+app.post("/api/forgot-password", (req, res) => {
   const { email } = req.body;
 
   const otp = crypto.randomBytes(3).toString("hex").toUpperCase();
@@ -183,7 +183,7 @@ app.post("/forgot-password", (req, res) => {
     },
   );
 });
-app.post("/reset-password", async (req, res) => {
+app.post("/api/reset-password", async (req, res) => {
   const { email, otp, newPassword } = req.body;
 
   if (!newPassword) {
@@ -259,7 +259,7 @@ app.get("/api/stock-summary", async (req, res) => {
     res.status(500).json({ error: "Database error" });
   }
 });
-app.get("/sales-report", async (req, res) => {
+app.get("/api/sales-report", async (req, res) => {
   try {
     // Get filter parameters from query
     const { day, month, year, productName } = req.query;
@@ -424,7 +424,7 @@ app.get("/api/invoiceTest/:id", async (req, res) => {
   }
 });
 
-app.post("/upload-images", upload.array("images", 10), async (req, res) => {
+app.post("/api/upload-images", upload.array("images", 10), async (req, res) => {
   try {
     const { product_id } = req.body;
 
@@ -562,7 +562,7 @@ app.post("/api/order", async (req, res) => {
 
 /* ---------------- TEST ROUTE ---------------- */
 
-app.get("/test-telegram", async (req, res) => {
+app.get("/api/test-telegram", async (req, res) => {
   try {
     await sendMessage("✅ Telegram bot connected successfully!");
     res.send("OK");
