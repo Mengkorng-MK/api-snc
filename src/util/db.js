@@ -60,15 +60,23 @@ dotenv.config();
 
 // Create Connection Pool
 const db = mysql.createPool({
-  host: process.env.DB_HOST_PROD,
-  user: process.env.DB_USER_PROD,
-  password: process.env.DB_PASS_PROD,
-  database: process.env.DB_NAME_PROD,
-  port: process.env.DB_PORT_PROD,
+  // host: process.env.DB_HOST_PROD,
+  // user: process.env.DB_USER_PROD,
+  // password: process.env.DB_PASS_PROD,
+  // database: process.env.DB_NAME_PROD,
+  // port: process.env.DB_PORT_PROD,
+  // waitForConnections: true,
+  // connectionLimit: 5, // Set connection limit
+  // queueLimit: 0,
+  // dateStrings: true, // Retus
+  host: process.env.DB_HOST,
+  port: process.env.DB_PORT,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
   waitForConnections: true,
-  connectionLimit: 5, // Set connection limit
-  queueLimit: 0,
-  dateStrings: true, // Retus
+  connectionLimit: 10,
+  queueLimit: 0
 });
 // const db = mysql.createPool({
 //   host: "localhost", // Change this if your database is hosted elsewhere
