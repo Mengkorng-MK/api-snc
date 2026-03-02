@@ -681,8 +681,8 @@ const create = async (req, res) => {
 
   const insertProductSql = `
     INSERT INTO products
-    (product_id, product_name, weight, image, details, category_id, best_seller, is_deleted)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    (product_id, product_name, weight, image, details, category_id, best_seller,material, is_deleted)
+    VALUES (?, ?, ?, ?, ?, ?, ?,?, ?)
   `;
 
   let connection;
@@ -1485,6 +1485,7 @@ const update = async (req, res) => {
     details,
     category_id,
     best_seller,
+    material,
   } = req.body;
 
   if (
@@ -1493,6 +1494,7 @@ const update = async (req, res) => {
     !details &&
     !category_id &&
     !best_seller &&
+    !material &&
     !req.file
   ) {
     return res.status(400).json({
@@ -1586,6 +1588,10 @@ const update = async (req, res) => {
       updates.push("best_seller = ?");
       params.push(best_seller);
     }
+    if (material !== undefined) {
+      updates.push("material = ?");
+      params.push(material);
+    }
 
     if (newImage) {
       updates.push("image = ?");
@@ -1622,6 +1628,7 @@ const update = async (req, res) => {
         details,
         category_id,
         best_seller,
+        material,
       },
     });
   } catch (error) {
