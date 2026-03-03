@@ -660,7 +660,7 @@ const sendOrderToTelegram = async (req, res) => {
 
 
 const create = async (req, res) => {
-  const { product_id, product_name, weight, details, category_id } = req.body;
+  const { product_id, product_name, weight, details, category_id, material } = req.body;
 
   if (!product_name) {
     return res.status(400).json({
@@ -728,6 +728,7 @@ const create = async (req, res) => {
       1,
       // category_id,
       0, // best_seller
+      material,
       0, // is_deleted
     ];
 
@@ -744,6 +745,7 @@ const create = async (req, res) => {
         image,
         details,
         category_id,
+        material,
       },
     });
   } catch (error) {

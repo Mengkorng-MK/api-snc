@@ -202,7 +202,8 @@ const getAllInvoices = async (req, res) => {
 const getOneInvoice = async (req, res) => {
   let connection;
   try {
-    const { id } = req.params; // invoice id from URL
+    const { id } = req.params;
+
     connection = await db.getConnection();
 
     const [rows] = await connection.query(
@@ -219,9 +220,11 @@ const getOneInvoice = async (req, res) => {
         i.feesDiscountType,
         i.feesDiscountValue,
         i.totalFeesPriceDiscount,
-        o.customer_name,
-        o.phone,
-        o.address,
+
+        c.full_name,
+        c.phone,
+        c.address,
+
         od.price,
         od.total_price,
         od.totalPrice_of_product,
@@ -251,19 +254,20 @@ const getOneInvoice = async (req, res) => {
         ON p.product_id = od.product_id
       LEFT JOIN order_diamonds d 
         ON d.order_detail_id = od.order_detail_id
+      LEFT JOIN customers c
+        ON c.customer_id = o.customer_id
       WHERE i.id = ?
-      ORDER BY i.id DESC
       `,
       [id]
     );
 
     if (!rows.length) {
-      return res
-        .status(404)
-        .json({ error: true, message: "Invoice not found" });
+      return res.status(404).json({
+        error: true,
+        message: "Invoice not found",
+      });
     }
 
-    // Build invoice object
     const invoice = {
       invoice_id: rows[0].invoice_id,
       date_invoice: rows[0].date_invoice,
@@ -276,7 +280,7 @@ const getOneInvoice = async (req, res) => {
       feesDiscountType: rows[0].feesDiscountType,
       feesDiscountValue: rows[0].feesDiscountValue,
       totalFeesPriceDiscount: rows[0].totalFeesPriceDiscount,
-      customer_name: rows[0].customer_name,
+      customer_name: rows[0].full_name,
       phone: rows[0].phone,
       address: rows[0].address,
       products: [],
@@ -286,6 +290,7 @@ const getOneInvoice = async (req, res) => {
       let product = invoice.products.find(
         (p) => p.product_id === row.product_id
       );
+
       if (!product) {
         product = {
           product_id: row.product_id,
@@ -298,6 +303,7 @@ const getOneInvoice = async (req, res) => {
           qty: row.qty,
           diamonds: [],
         };
+
         invoice.products.push(product);
       }
 
@@ -320,9 +326,13 @@ const getOneInvoice = async (req, res) => {
       }
     }
 
-    res.json(invoice);
+    res.json({ data: invoice });
+
   } catch (error) {
-    res.status(500).json({ error: true, message: error.message });
+    res.status(500).json({
+      error: true,
+      message: error.message,
+    });
   } finally {
     if (connection) connection.release();
   }
