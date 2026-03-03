@@ -839,7 +839,7 @@ const getall = async (req, res) => {
   const limit = parseInt(req.query.limit) || 30;
   const offset = (page - 1) * limit;
 
-  const { product_name, product_id, category_id } = req.query;
+  const { product_name, product_id, category_id, material } = req.query;
 
   const deleteInvalidProductsSql =
     "UPDATE products SET is_deleted = TRUE WHERE qty <= 0";
@@ -880,6 +880,10 @@ const getall = async (req, res) => {
     if (category_id) {
       conditions.push("category_id = ?");
       params.push(category_id);
+    }
+    if (material) {
+      conditions.push("material = ?");
+      params.push(material);
     }
 
     let selectProductsSql = baseSelectProductsSql;
