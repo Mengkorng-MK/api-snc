@@ -5,7 +5,7 @@ const XLSX = require("xlsx");
 const axios = require("axios");
 require("dotenv").config();
 // const sharp = require("sharp");
-const cloudinary = require('../../cloudinary');
+const cloudinary = require("../../cloudinary");
 
 const createOrder = async (req, res) => {
   const { order, products, invoice } = req.body;
@@ -296,7 +296,7 @@ const createOrderPdf = async (req, res) => {
 
     const [existingCustomer] = await connection.query(
       "SELECT customer_id FROM customers WHERE phone = ?",
-      [order.phone]
+      [order.phone],
     );
 
     if (existingCustomer.length) {
@@ -306,13 +306,13 @@ const createOrderPdf = async (req, res) => {
         `INSERT INTO customers 
         (customer_code, full_name, phone, address)
         VALUES (CONCAT('CUS', FLOOR(RAND()*99999)), ?, ?, ?)`,
-        [order.customer_name, order.phone, order.address]
+        [order.customer_name, order.phone, order.address],
       );
       customerId = newCustomer.insertId;
 
       await connection.query(
         "INSERT INTO customer_loyalty (customer_id) VALUES (?)",
-        [customerId]
+        [customerId],
       );
     }
 
@@ -321,7 +321,7 @@ const createOrderPdf = async (req, res) => {
     // -------------------------------
     const [orderResult] = await connection.query(
       "INSERT INTO orders (customer_id, created_at) VALUES (?, NOW())",
-      [customerId]
+      [customerId],
     );
     const orderId = orderResult.insertId;
 
@@ -351,7 +351,7 @@ const createOrderPdf = async (req, res) => {
           product.typeDiamond || null,
           product.unit_priceDiamond || null,
           product.totalPriceDiamond || null,
-        ]
+        ],
       );
 
       const orderDetailId = detailResult.insertId;
@@ -376,7 +376,7 @@ const createOrderPdf = async (req, res) => {
               diamond.totalPriceDiamond || null,
               diamond.discountType || null,
               diamond.discountValue || null,
-            ]
+            ],
           );
         }
       }
@@ -403,7 +403,7 @@ const createOrderPdf = async (req, res) => {
         invoice.feesDiscountType,
         invoice.feesDiscountValue,
         invoice.totalFeesPriceDiscount,
-      ]
+      ],
     );
 
     // -------------------------------
@@ -415,7 +415,7 @@ const createOrderPdf = async (req, res) => {
          total_spent = total_spent + ?,
          points = points + FLOOR(? / 10)
        WHERE customer_id = ?`,
-      [invoice.totalpayment, invoice.totalpayment, customerId]
+      [invoice.totalpayment, invoice.totalpayment, customerId],
     );
 
     // Update level
@@ -428,7 +428,7 @@ const createOrderPdf = async (req, res) => {
            ELSE 'Normal'
          END
        WHERE customer_id = ?`,
-      [customerId]
+      [customerId],
     );
 
     // -------------------------------
@@ -442,7 +442,7 @@ const createOrderPdf = async (req, res) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename=invoice_${orderId}.pdf`
+      `attachment; filename=invoice_${orderId}.pdf`,
     );
 
     const doc = new PDFDocument({ margin: 50 });
@@ -658,9 +658,9 @@ const sendOrderToTelegram = async (req, res) => {
 
 ////////////////Inset Data to Table Diamonds
 
-
 const create = async (req, res) => {
-  const { product_id, product_name, weight, details, category_id, material } = req.body;
+  const { product_id, product_name, weight, details, category_id, material } =
+    req.body;
 
   if (!product_name) {
     return res.status(400).json({
@@ -751,6 +751,88 @@ const create = async (req, res) => {
   } catch (error) {
     console.error("Error in create function:", error);
     res.status(500).json({ Error: true, message: error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+const copyProduct = async (req, res) => {
+  const { product_id } = req.body;
+
+  if (!product_id) {
+    return res.status(400).json({
+      Error: true,
+      message: "Product ID is required",
+    });
+  }
+
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    // 1️⃣ Get original product
+    const [rows] = await connection.query(
+      "SELECT * FROM products WHERE product_id = ? AND is_deleted = FALSE",
+      [product_id],
+    );
+
+    if (rows.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        Error: true,
+        message: "Product not found",
+      });
+    }
+
+    const original = rows[0];
+
+    // 2️⃣ Generate new product_id clean way
+    const newProductId = `${original.product_id}-COPY-${original.product_id.split("-COPY-").length}`;
+
+    const newProductName = `${original.product_name} (Copy)`;
+
+    // 3️⃣ Insert copied product
+    const [insertResult] = await connection.query(
+      `
+      INSERT INTO products
+      (product_id, product_name, weight, image, details, category_id, best_seller, material, is_deleted)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        newProductId,
+        newProductName,
+        original.weight,
+        original.image,
+        original.details,
+        original.category_id,
+        original.best_seller,
+        original.material,
+        0,
+      ],
+    );
+
+    // 4️⃣ Get full inserted row (IMPORTANT for Zustand)
+    const [newRows] = await connection.query(
+      "SELECT * FROM products WHERE id = ?",
+      [insertResult.insertId],
+    );
+
+    await connection.commit();
+
+    res.status(201).json({
+      status: "success",
+      message: "Product copied successfully",
+      data: newRows[0], // 👈 full product object
+    });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    console.error("Copy product error:", error);
+
+    res.status(500).json({
+      Error: true,
+      message: error.message,
+    });
   } finally {
     if (connection) connection.release();
   }
@@ -951,7 +1033,6 @@ const getOneProduct = async (req, res) => {
   // const { product_id } = req.params;
   const { id } = req.params;
 
-
   if (!id) {
     return res.status(400).json({
       error: true,
@@ -975,7 +1056,7 @@ const getOneProduct = async (req, res) => {
       WHERE p.id = ? AND p.is_deleted = FALSE
       LIMIT 1
       `,
-      [id]
+      [id],
     );
 
     if (products.length === 0) {
@@ -990,7 +1071,7 @@ const getOneProduct = async (req, res) => {
     // 2️⃣ Get product images
     const [images] = await connection.query(
       `SELECT product_id, image FROM product_images WHERE product_id = ?`,
-      [product.product_id]
+      [product.product_id],
     );
 
     product.images = images.map((img) => img.image);
@@ -1518,7 +1599,7 @@ const update = async (req, res) => {
     // 1️⃣ Get current image
     const [rows] = await connection.query(
       "SELECT image FROM products WHERE id = ? AND is_deleted = FALSE",
-      [id]
+      [id],
     );
 
     if (rows.length === 0) {
@@ -1649,54 +1730,50 @@ const remove = async (req, res) => {
   const { id } = req.params;
 
   let connection;
+
   try {
     connection = await db.getConnection();
 
-    // 1️⃣ Get the product's image path
-    const [rows] = await connection.query(
-      "SELECT image FROM products WHERE id = ?",
+    // 1️⃣ Check if product exists
+    const [exist] = await connection.query(
+      "SELECT id, image FROM products WHERE id = ? AND is_deleted = FALSE",
       [id],
     );
-    if (rows.length === 0) {
-      return res
-        .status(404)
-        .json({ Error: true, message: "Product not found." });
+
+    if (exist.length === 0) {
+      return res.status(404).json({
+        Error: true,
+        message: "រកមិនឃើញផលិតផលនេះទេ!",
+      });
     }
 
-    const imagePath = rows[0].image; // e.g., /uploads/products/xxx.jpg
+    // 2️⃣ Delete image from Cloudinary (if exists)
+    if (exist[0].image) {
+      const publicId = exist[0].image
+        .split("/")
+        .slice(-2)
+        .join("/")
+        .replace(/\.[^/.]+$/, ""); // extract "products/filename"
 
-    // 2️⃣ Mark product as deleted
-    const [result] = await connection.query(
+      await cloudinary.uploader.destroy(publicId);
+    }
+
+    // 3️⃣ Soft delete product
+    await connection.query(
       "UPDATE products SET is_deleted = TRUE WHERE id = ?",
       [id],
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        Error: true,
-        message: "Product not found or already deleted.",
-      });
-    }
-
-    // 3️⃣ Delete the image from local folder
-    if (imagePath) {
-      const fullPath = path.join(__dirname, "../../", imagePath); // adjust if needed
-      fs.unlink(fullPath, (err) => {
-        if (err) {
-          console.warn("⚠️ Could not delete image:", err.message);
-        } else {
-          console.log("✅ Image deleted:", fullPath);
-        }
-      });
-    }
-
-    res.json({
-      message: "Product marked as deleted and image removed successfully.",
-      product_id: id,
+    res.status(200).json({
+      message: "Product deleted successfully",
+      data: { id: parseInt(id) },
     });
   } catch (error) {
-    console.error("Error in remove function:", error);
-    res.status(500).json({ Error: true, message: error.message });
+    console.error("Delete product error:", error);
+    res.status(500).json({
+      Error: true,
+      message: error.message,
+    });
   } finally {
     if (connection) connection.release();
   }
@@ -1884,6 +1961,7 @@ const sendDailySummary = async () => {
 };
 
 module.exports = {
+  copyProduct,
   sendDailySummary,
   getProductSuggestions,
   create,
@@ -1901,5 +1979,5 @@ module.exports = {
   createByExcel,
   getRelatedByCategory,
   sendOrderToTelegram,
-  getOneProduct
+  getOneProduct,
 };

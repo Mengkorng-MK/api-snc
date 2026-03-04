@@ -55,6 +55,7 @@ const product = (app) => {
   app.get("/api/oneProduct/:id", product_controller.getOne);
   app.get("/api/product/:id", product_controller.getOneProduct);
   app.post("/api/product", upload.single("image"), product_controller.create);
+  app.post("/api/copy-product", product_controller.copyProduct);
   app.post(
     "/api/cutStrokProduct",
     upload.single("image"),
@@ -63,7 +64,11 @@ const product = (app) => {
   app.post("/api/orderProducts", product_controller.createOrder);
   app.post("/api/orderProducts2", product_controller.createOrder2);
   app.post("/api/diamond", product_controller.createDiamond);
-  app.put("/api/product/:id", upload.single("image"), product_controller.update);
+  app.put(
+    "/api/product/:id",
+    upload.single("image"),
+    product_controller.update,
+  );
   app.delete("/api/product/:id", product_controller.remove);
   app.get("/api/search", product_controller.search);
   app.post(

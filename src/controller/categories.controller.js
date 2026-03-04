@@ -2,7 +2,7 @@ const db = require("../util/db");
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
-const cloudinary = require('../../cloudinary');
+const cloudinary = require("../../cloudinary");
 
 const create = async (req, res) => {
   const { name, description, special } = req.body;
@@ -147,8 +147,6 @@ const update = async (req, res) => {
       });
     }
 
-
-
     // 2️⃣ Compress & save new image (if uploaded)
     // if (req.file) {
     //   const uploadDir = path.join(__dirname, "../../uploads/categories");
@@ -270,54 +268,50 @@ const remove = async (req, res) => {
   const { id } = req.params;
 
   let connection;
+
   try {
     connection = await db.getConnection();
 
-    // 1️⃣ Get the product's image path
-    const [rows] = await connection.query(
-      "SELECT image FROM categories WHERE id = ?",
+    // 1️⃣ Check if category exists
+    const [exist] = await connection.query(
+      "SELECT id, image FROM categories WHERE id = ? AND is_deleted = FALSE",
       [id],
     );
-    if (rows.length === 0) {
-      return res
-        .status(404)
-        .json({ Error: true, message: "Categories not found." });
+
+    if (exist.length === 0) {
+      return res.status(404).json({
+        Error: true,
+        message: "រកមិនឃើញប្រភេទផលិតផលនេះទេ!",
+      });
     }
 
-    const imagePath = rows[0].image; // e.g., /uploads/products/xxx.jpg
+    // 2️⃣ Delete image from Cloudinary (if exists)
+    if (exist[0].image) {
+      const publicId = exist[0].image
+        .split("/")
+        .slice(-2)
+        .join("/")
+        .replace(/\.[^/.]+$/, ""); // extract "catagory/filename"
 
-    // 2️⃣ Mark product as deleted
-    const [result] = await connection.query(
+      await cloudinary.uploader.destroy(publicId);
+    }
+
+    // 3️⃣ Soft delete category
+    await connection.query(
       "UPDATE categories SET is_deleted = TRUE WHERE id = ?",
       [id],
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        Error: true,
-        message: "Categories not found or already deleted.",
-      });
-    }
-
-    // 3️⃣ Delete the image from local folder
-    if (imagePath) {
-      const fullPath = path.join(__dirname, "../../", imagePath); // adjust if needed
-      fs.unlink(fullPath, (err) => {
-        if (err) {
-          console.warn("⚠️ Could not delete image:", err.message);
-        } else {
-          console.log("✅ Image deleted:", fullPath);
-        }
-      });
-    }
-
-    res.json({
-      message: "Product marked as deleted and image removed successfully.",
-      id: id,
+    res.status(200).json({
+      message: "Category deleted successfully",
+      data: { id: parseInt(id) },
     });
   } catch (error) {
-    console.error("Error in remove function:", error);
-    res.status(500).json({ Error: true, message: error.message });
+    console.error("Delete category error:", error);
+    res.status(500).json({
+      Error: true,
+      message: error.message,
+    });
   } finally {
     if (connection) connection.release();
   }
