@@ -152,7 +152,7 @@ const getAllInvoices = async (req, res) => {
 
       // Find existing product in this invoice
       let product = invoice.products.find(
-        (p) => p.product_id === row.product_id
+        (p) => p.product_id === row.product_id,
       );
       if (!product) {
         product = {
@@ -231,6 +231,7 @@ const getOneInvoice = async (req, res) => {
         od.total_order_price_of_product,
         od.weight,
         od.qty,
+        od.fees,
 
         od.product_id,
         COALESCE(p.product_name, 'Deleted Product') AS product_name,
@@ -258,7 +259,7 @@ const getOneInvoice = async (req, res) => {
         ON c.customer_id = o.customer_id
       WHERE i.id = ?
       `,
-      [id]
+      [id],
     );
 
     if (!rows.length) {
@@ -287,14 +288,17 @@ const getOneInvoice = async (req, res) => {
     };
 
     for (const row of rows) {
+      console.log(row, "row");
+
       let product = invoice.products.find(
-        (p) => p.product_id === row.product_id
+        (p) => p.product_id === row.product_id,
       );
 
       if (!product) {
         product = {
           product_id: row.product_id,
           product_name: row.product_name,
+          fees: row.fees,
           price: row.price,
           total_price: row.total_price,
           totalPrice_of_product: row.totalPrice_of_product,
@@ -327,7 +331,6 @@ const getOneInvoice = async (req, res) => {
     }
 
     res.json({ data: invoice });
-
   } catch (error) {
     res.status(500).json({
       error: true,
@@ -378,7 +381,7 @@ const getFilteredInvoices = async (req, res) => {
       WHERE o.customer_name LIKE ? OR o.phone LIKE ? OR i.date_invoice LIKE ?
       ORDER BY i.id DESC
     `,
-      [searchTerm, searchTerm, searchTerm]
+      [searchTerm, searchTerm, searchTerm],
     );
 
     if (!rows.length) {
@@ -409,7 +412,7 @@ const getFilteredInvoices = async (req, res) => {
       const invoice = invoicesMap[row.invoice_id];
 
       let product = invoice.products.find(
-        (p) => p.product_id === row.product_id
+        (p) => p.product_id === row.product_id,
       );
       if (!product) {
         product = {
@@ -449,7 +452,9 @@ const searchInvoices = async (req, res) => {
     const values = [];
 
     if (q) {
-      conditions.push(`(o.customer_name LIKE ? OR o.phone LIKE ? OR i.id LIKE ?)`);
+      conditions.push(
+        `(o.customer_name LIKE ? OR o.phone LIKE ? OR i.id LIKE ?)`,
+      );
       values.push(`%${q}%`, `%${q}%`, `%${q}%`);
     }
 
@@ -458,7 +463,9 @@ const searchInvoices = async (req, res) => {
       values.push(date_invoice);
     }
 
-    const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const whereClause = conditions.length
+      ? `WHERE ${conditions.join(" AND ")}`
+      : "";
 
     const [rows] = await connection.query(
       `
@@ -502,7 +509,7 @@ const searchInvoices = async (req, res) => {
       ${whereClause}
       ORDER BY i.id DESC
       `,
-      values
+      values,
     );
 
     if (!rows.length) return res.json({ list: [] });
@@ -531,7 +538,9 @@ const searchInvoices = async (req, res) => {
       }
 
       const invoice = invoicesMap[row.invoice_id];
-      let product = invoice.products.find((p) => p.product_id === row.product_id);
+      let product = invoice.products.find(
+        (p) => p.product_id === row.product_id,
+      );
       if (!product) {
         product = {
           product_id: row.product_id,
@@ -547,7 +556,11 @@ const searchInvoices = async (req, res) => {
         invoice.products.push(product);
       }
 
-      if (row.qtyDiamond !== null || row.weightDiamond !== null || row.sizeDiamond !== null) {
+      if (
+        row.qtyDiamond !== null ||
+        row.weightDiamond !== null ||
+        row.sizeDiamond !== null
+      ) {
         product.diamonds.push({
           qty: row.qtyDiamond,
           weight: row.weightDiamond,
@@ -570,4 +583,10 @@ const searchInvoices = async (req, res) => {
   }
 };
 
-module.exports = { getall, getOneInvoice, getFilteredInvoices, getAllInvoices, searchInvoices };
+module.exports = {
+  getall,
+  getOneInvoice,
+  getFilteredInvoices,
+  getAllInvoices,
+  searchInvoices,
+};

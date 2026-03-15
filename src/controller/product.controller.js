@@ -163,17 +163,18 @@ const createOrder2 = async (req, res) => {
     for (const product of products) {
       const [detailResult] = await connection.query(
         `INSERT INTO order_details (
-          order_id, product_id, qty, weight, price, total_price,
+          order_id, product_id, qty, weight, price,fees, total_price,
           totalPrice_of_product, weightDiamond, qtyDiamond,
           total_order_price_of_product, sizeDiamond, typeDiamond,
           unit_priceDiamond, totalPriceDiamond
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
         [
           orderId,
           product.product_id,
           product.qty,
           product.weight,
           product.price,
+          product.fees || 0,
           product.total_price,
           product.totalPrice_of_product,
           product.weightDiamond || null,
@@ -192,16 +193,17 @@ const createOrder2 = async (req, res) => {
         for (const diamond of product.diamonds) {
           await connection.query(
             `INSERT INTO order_diamonds (
-              order_detail_id, weightDiamond, sizeDiamond, qtyDiamond,
+              order_detail_id, weightDiamond, sizeDiamond, qtyDiamond,fees,
               unit_priceDiamond, total_price_of_Diamond,
               typeDiamond, totalPriceDiamond,
               discountType, discountValue
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
             [
               orderDetailId,
               diamond.weightDiamond || null,
               diamond.sizeDiamond || null,
               diamond.qtyDiamond || null,
+              diamond.fees || null,
               diamond.unit_priceDiamond || null,
               diamond.total_price_of_Diamond || null,
               diamond.typeDiamond || null,
