@@ -232,6 +232,8 @@ const getOneInvoice = async (req, res) => {
         od.weight,
         od.qty,
         od.fees,
+        od.discount_fees,
+        od.discount_fees_type,
 
         od.product_id,
         COALESCE(p.product_name, 'Deleted Product') AS product_name,
@@ -288,7 +290,7 @@ const getOneInvoice = async (req, res) => {
     };
 
     for (const row of rows) {
-      console.log(row, "row");
+      // console.log(row, "row");
 
       let product = invoice.products.find(
         (p) => p.product_id === row.product_id,
@@ -300,6 +302,8 @@ const getOneInvoice = async (req, res) => {
           product_name: row.product_name,
           fees: row.fees,
           price: row.price,
+          discount_fees: row.discount_fees,
+          discount_fees_type: row.discount_fees_type,
           total_price: row.total_price,
           totalPrice_of_product: row.totalPrice_of_product,
           total_order_price_of_product: row.total_order_price_of_product,
