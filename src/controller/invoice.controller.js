@@ -69,7 +69,6 @@ const getAllInvoices = async (req, res) => {
   try {
     connection = await db.getConnection();
 
-    // Fetch invoice + product + diamond info
     const [rows] = await connection.query(`
   SELECT 
     i.id AS invoice_id,
@@ -79,6 +78,7 @@ const getAllInvoices = async (req, res) => {
     i.discount_money,
     i.deposit,
     i.lack_of_money,
+    i.status,
     i.fees,
     i.feesDiscountType,
     i.feesDiscountValue,
@@ -137,10 +137,12 @@ const getAllInvoices = async (req, res) => {
           discount_money: row.discount_money,
           deposit: row.deposit,
           lack_of_money: row.lack_of_money,
+          status: rows.status,
           fees: row.fees,
           feesDiscountType: rows[0].feesDiscountType,
           feesDiscountValue: rows[0].feesDiscountValue,
           totalFeesPriceDiscount: rows[0].totalFeesPriceDiscount,
+          status: rows[0].status,
           customer_name: row.full_name,
           phone: row.phone,
           address: row.address,
@@ -198,6 +200,229 @@ const getAllInvoices = async (req, res) => {
     if (connection) connection.release();
   }
 };
+// UPDATE INVOICE
+const updateInvoice = async (req, res) => {
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    const { invoice_id } = req.params;
+    const {
+      date_invoice,
+      totalpayment,
+      discount,
+      discount_money,
+      deposit,
+      lack_of_money,
+      fees,
+      feesDiscountType,
+      feesDiscountValue,
+      totalFeesPriceDiscount,
+      customer,   // { full_name, phone, address }
+      products,   // [{ product_id, price, total_price, totalPrice_of_product, total_order_price_of_product, weight, qty, diamonds: [...] }]
+    } = req.body;
+
+    // 1. Update invoice
+    await connection.query(
+      `UPDATE invoice SET
+        date_invoice = ?,
+        totalpayment = ?,
+        discount = ?,
+        discount_money = ?,
+        deposit = ?,
+        lack_of_money = ?,
+        fees = ?,
+        feesDiscountType = ?,
+        feesDiscountValue = ?,
+        totalFeesPriceDiscount = ?
+      WHERE id = ?`,
+      [
+        date_invoice,
+        totalpayment,
+        discount,
+        discount_money,
+        deposit,
+        lack_of_money,
+        fees,
+        feesDiscountType,
+        feesDiscountValue,
+        totalFeesPriceDiscount,
+        invoice_id,
+      ]
+    );
+
+    // 2. Get order_id from invoice
+    const [[invoiceRow]] = await connection.query(
+      `SELECT o.order_id, o.customer_id FROM invoice i
+       INNER JOIN orders o ON i.order_id = o.order_id
+       WHERE i.id = ?`,
+      [invoice_id]
+    );
+
+    if (!invoiceRow) {
+      await connection.rollback();
+      return res.status(404).json({ error: true, message: "Invoice not found" });
+    }
+
+    const { order_id, customer_id } = invoiceRow;
+
+    // 3. Update customer
+    if (customer) {
+      await connection.query(
+        `UPDATE customers SET full_name = ?, phone = ?, address = ? WHERE customer_id = ?`,
+        [customer.full_name, customer.phone, customer.address, customer_id]
+      );
+    }
+
+    // 4. Update products & diamonds
+    if (products && products.length > 0) {
+      for (const product of products) {
+        // Update order_details
+        const [odResult] = await connection.query(
+          `UPDATE order_details SET
+            price = ?,
+            total_price = ?,
+            totalPrice_of_product = ?,
+            total_order_price_of_product = ?,
+            weight = ?,
+            qty = ?
+          WHERE order_id = ? AND product_id = ?`,
+          [
+            product.price,
+            product.total_price,
+            product.totalPrice_of_product,
+            product.total_order_price_of_product,
+            product.weight,
+            product.qty,
+            order_id,
+            product.product_id,
+          ]
+        );
+
+        if (odResult.affectedRows === 0) continue;
+
+        // Get order_detail_id
+        const [[odRow]] = await connection.query(
+          `SELECT order_detail_id FROM order_details WHERE order_id = ? AND product_id = ?`,
+          [order_id, product.product_id]
+        );
+
+        if (!odRow) continue;
+
+        const { order_detail_id } = odRow;
+
+        // Update diamonds — delete old, insert new
+        if (product.diamonds && product.diamonds.length > 0) {
+          await connection.query(
+            `DELETE FROM order_diamonds WHERE order_detail_id = ?`,
+            [order_detail_id]
+          );
+
+          for (const diamond of product.diamonds) {
+            await connection.query(
+              `INSERT INTO order_diamonds (
+                order_detail_id,
+                qtyDiamond,
+                weightDiamond,
+                sizeDiamond,
+                typeDiamond,
+                unit_priceDiamond,
+                totalPriceDiamond,
+                total_price_of_Diamond,
+                discountType,
+                discountValue
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                order_detail_id,
+                diamond.qty,
+                diamond.weight,
+                diamond.size,
+                diamond.type,
+                diamond.unit_price,
+                diamond.total_price,
+                diamond.total_price_of_Diamond,
+                diamond.discountType,
+                diamond.discountValue,
+              ]
+            );
+          }
+        }
+      }
+    }
+
+    await connection.commit();
+    res.json({ success: true, message: "Invoice updated successfully" });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    res.status(500).json({ error: true, message: error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+
+
+// DELETE INVOICE
+const deleteInvoice = async (req, res) => {
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    const { invoice_id } = req.params;
+
+    // 1. Get order_id from invoice
+    const [[invoiceRow]] = await connection.query(
+      `SELECT o.order_id FROM invoice i
+       INNER JOIN orders o ON i.order_id = o.order_id
+       WHERE i.id = ?`,
+      [invoice_id]
+    );
+
+    if (!invoiceRow) {
+      await connection.rollback();
+      return res.status(404).json({ error: true, message: "Invoice not found" });
+    }
+
+    const { order_id } = invoiceRow;
+
+    // 2. Get all order_detail_ids
+    const [orderDetails] = await connection.query(
+      `SELECT order_detail_id FROM order_details WHERE order_id = ?`,
+      [order_id]
+    );
+
+    const detailIds = orderDetails.map((d) => d.order_detail_id);
+
+    // 3. Delete diamonds first (FK constraint)
+    if (detailIds.length > 0) {
+      await connection.query(
+        `DELETE FROM order_diamonds WHERE order_detail_id IN (?)`,
+        [detailIds]
+      );
+    }
+
+    // 4. Delete order_details
+    await connection.query(
+      `DELETE FROM order_details WHERE order_id = ?`,
+      [order_id]
+    );
+
+    // 5. Delete invoice
+    await connection.query(`DELETE FROM invoice WHERE id = ?`, [invoice_id]);
+
+    // 6. Delete order
+    await connection.query(`DELETE FROM orders WHERE order_id = ?`, [order_id]);
+
+    await connection.commit();
+    res.json({ success: true, message: "Invoice deleted successfully" });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    res.status(500).json({ error: true, message: error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+};
 
 const getOneInvoice = async (req, res) => {
   let connection;
@@ -237,6 +462,7 @@ const getOneInvoice = async (req, res) => {
 
         od.product_id,
         COALESCE(p.product_name, 'Deleted Product') AS product_name,
+        p.image,
 
         d.qtyDiamond,
         d.weightDiamond,
@@ -290,7 +516,7 @@ const getOneInvoice = async (req, res) => {
     };
 
     for (const row of rows) {
-      // console.log(row, "row");
+      console.log(row, "row");
 
       let product = invoice.products.find(
         (p) => p.product_id === row.product_id,
@@ -300,6 +526,7 @@ const getOneInvoice = async (req, res) => {
         product = {
           product_id: row.product_id,
           product_name: row.product_name,
+          image: row.image,
           fees: row.fees,
           price: row.price,
           discount_fees: row.discount_fees,
@@ -450,14 +677,14 @@ const searchInvoices = async (req, res) => {
   let connection;
   try {
     connection = await db.getConnection();
-    const { q, date_invoice } = req.query;
+    const { q, date_invoice, status } = req.query;
 
     const conditions = [];
     const values = [];
 
     if (q) {
       conditions.push(
-        `(o.customer_name LIKE ? OR o.phone LIKE ? OR i.id LIKE ?)`,
+        `(c.full_name LIKE ? OR c.phone LIKE ? OR i.id LIKE ?)`
       );
       values.push(`%${q}%`, `%${q}%`, `%${q}%`);
     }
@@ -465,6 +692,10 @@ const searchInvoices = async (req, res) => {
     if (date_invoice) {
       conditions.push(`DATE(i.date_invoice) = ?`);
       values.push(date_invoice);
+    }
+    if (status) {
+      conditions.push(`i.status = ?`);
+      values.push(status);
     }
 
     const whereClause = conditions.length
@@ -479,15 +710,18 @@ const searchInvoices = async (req, res) => {
         i.totalpayment,
         i.discount,
         i.discount_money,
+        i.status,
         i.deposit,
         i.lack_of_money,
         i.fees,
         i.feesDiscountType,
         i.feesDiscountValue,
         i.totalFeesPriceDiscount,
-        o.customer_name,
-        o.phone,
-        o.address,
+
+        c.full_name,
+        c.phone,
+        c.address,
+
         od.price,
         od.total_price,
         od.totalPrice_of_product,
@@ -496,6 +730,7 @@ const searchInvoices = async (req, res) => {
         od.qty,
         od.product_id,
         COALESCE(p.product_name, 'Deleted Product') AS product_name,
+
         d.qtyDiamond,
         d.weightDiamond,
         d.sizeDiamond,
@@ -505,21 +740,23 @@ const searchInvoices = async (req, res) => {
         d.total_price_of_Diamond,
         d.discountType,
         d.discountValue
+
       FROM invoice i
       INNER JOIN orders o ON i.order_id = o.order_id
       INNER JOIN order_details od ON od.order_id = o.order_id
       LEFT JOIN products p ON p.product_id = od.product_id
       LEFT JOIN order_diamonds d ON d.order_detail_id = od.order_detail_id
+      LEFT JOIN customers c ON c.customer_id = o.customer_id
       ${whereClause}
       ORDER BY i.id DESC
       `,
-      values,
+      values
     );
 
     if (!rows.length) return res.json({ list: [] });
 
-    // Group results same as before
     const invoicesMap = {};
+
     for (const row of rows) {
       if (!invoicesMap[row.invoice_id]) {
         invoicesMap[row.invoice_id] = {
@@ -534,7 +771,7 @@ const searchInvoices = async (req, res) => {
           feesDiscountType: row.feesDiscountType,
           feesDiscountValue: row.feesDiscountValue,
           totalFeesPriceDiscount: row.totalFeesPriceDiscount,
-          customer_name: row.customer_name,
+          customer_name: row.full_name,
           phone: row.phone,
           address: row.address,
           products: [],
@@ -542,9 +779,11 @@ const searchInvoices = async (req, res) => {
       }
 
       const invoice = invoicesMap[row.invoice_id];
+
       let product = invoice.products.find(
-        (p) => p.product_id === row.product_id,
+        (p) => p.product_id === row.product_id
       );
+
       if (!product) {
         product = {
           product_id: row.product_id,
@@ -593,4 +832,6 @@ module.exports = {
   getFilteredInvoices,
   getAllInvoices,
   searchInvoices,
+  deleteInvoice,
+  updateInvoice
 };

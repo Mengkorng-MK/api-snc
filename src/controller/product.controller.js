@@ -223,8 +223,8 @@ const createOrder2 = async (req, res) => {
       `INSERT INTO invoice (
         order_id, deposit, lack_of_money, date_invoice,
         discount, discount_money, totalpayment,
-        fees, feesDiscountType, feesDiscountValue, totalFeesPriceDiscount
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        fees, feesDiscountType, feesDiscountValue, totalFeesPriceDiscount,status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
       [
         orderId,
         invoice.deposit,
@@ -237,6 +237,7 @@ const createOrder2 = async (req, res) => {
         invoice.feesDiscountType,
         invoice.feesDiscountValue,
         invoice.totalFeesPriceDiscount,
+        invoice.deposit < invoice.totalpayment ? "Pending" : "Paid"
       ],
     );
 
