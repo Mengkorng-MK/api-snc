@@ -198,8 +198,8 @@ const createOrder2 = async (req, res) => {
               order_detail_id, weightDiamond, sizeDiamond, qtyDiamond,
               unit_priceDiamond, total_price_of_Diamond,
               typeDiamond, totalPriceDiamond,
-              discountType, discountValue
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              discountType, discountValue,color
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
             [
               orderDetailId,
               diamond.weightDiamond || null,
@@ -212,6 +212,7 @@ const createOrder2 = async (req, res) => {
               diamond.totalPriceDiamond || null,
               diamond.discountType || null,
               diamond.discountValue || null,
+              diamond.color || "",
             ],
           );
         }

@@ -459,6 +459,7 @@ const getOneInvoice = async (req, res) => {
         od.fees,
         od.discount_fees,
         od.discount_fees_type,
+  
 
         od.product_id,
         COALESCE(p.product_name, 'Deleted Product') AS product_name,
@@ -468,6 +469,7 @@ const getOneInvoice = async (req, res) => {
         d.weightDiamond,
         d.sizeDiamond,
         d.typeDiamond,
+        d.color,
         d.unit_priceDiamond,
         d.totalPriceDiamond,
         d.total_price_of_Diamond,
@@ -552,6 +554,7 @@ const getOneInvoice = async (req, res) => {
           weight: row.weightDiamond,
           size: row.sizeDiamond,
           type: row.typeDiamond,
+          color: row.color,
           unit_price: row.unit_priceDiamond,
           total_price: row.totalPriceDiamond,
           total_price_of_Diamond: row.total_price_of_Diamond,
