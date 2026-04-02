@@ -138,9 +138,9 @@ const createOrder2 = async (req, res) => {
     } else {
       const [newCustomer] = await connection.query(
         `INSERT INTO customers 
-        (customer_code, full_name, phone, address)
-        VALUES (CONCAT('CUS', FLOOR(RAND()*99999)), ?, ?, ?)`,
-        [order.customer_name, order.phone, order.address],
+        (customer_code, full_name, phone, address,image2)
+        VALUES (CONCAT('CUS', FLOOR(RAND()*99999)), ?, ?, ?,?)`,
+        [order.customer_name, order.phone, order.address, order.image2],
       );
 
       customerId = newCustomer.insertId;

@@ -1,84 +1,12 @@
-// // controllers/customer.controller.js
+
 const db = require("../util/db");
+const cloudinary = require("../../cloudinary");
 
-// /* CREATE */
-// exports.create = async (req, res) => {
-//   const { name, description } = req.body;
-
-//   if (!name) {
-//     return res.status(400).json({
-//       error: true,
-//       message: "Customer name is required",
-//     });
-//   }
-
-//   const sql = `
-//     INSERT INTO customers (name, description)
-//     VALUES (?, ?)
-//   `;
-
-//   const [result] = await db.execute(sql, [name, description]);
-
-//   res.json({
-//     success: true,
-//     customer_id: result.insertId,
-//   });
-// };
-
-// /* READ ALL */
-// exports.findAll = async (req, res) => {
-//   const [rows] = await db.execute(
-//     "SELECT * FROM customers ORDER BY customer_id DESC",
-//   );
-//   res.json(rows);
-// };
-
-// /* READ ONE */
-// exports.findOne = async (req, res) => {
-//   const { id } = req.params;
-
-//   const [rows] = await db.execute(
-//     "SELECT * FROM customers WHERE customer_id = ?",
-//     [id],
-//   );
-
-//   if (rows.length === 0) {
-//     return res.status(404).json({ message: "Customer not found" });
-//   }
-
-//   res.json(rows[0]);
-// };
-
-// /* UPDATE */
-// exports.update = async (req, res) => {
-//   const { id } = req.params;
-//   const { name, description } = req.body;
-
-//   const sql = `
-//     UPDATE customers
-//     SET name = ?, description = ?
-//     WHERE customer_id = ?
-//   `;
-
-//   await db.execute(sql, [name, description, id]);
-
-//   res.json({ success: true });
-// };
-
-// /* DELETE */
-// exports.remove = async (req, res) => {
-//   const { id } = req.params;
-
-//   await db.execute("DELETE FROM customers WHERE customer_id = ?", [id]);
-
-//   res.json({ success: true });
-// };
-
-// Helper: generate code
 const genCode = () => "CUS" + Math.floor(10000 + Math.random() * 90000);
 
-// 1. Create Customer
+
 exports.createCustomer = async (req, res) => {
+  let image = null;
   try {
     const { full_name, phone, email, address, gender, birthday } = req.body;
 
@@ -88,12 +16,27 @@ exports.createCustomer = async (req, res) => {
     );
     if (exist.length)
       return res.status(400).json({ message: "Phone already exists" });
+    // ✅ Upload image to Cloudinary
+    if (req.file) {
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "customers",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
+
+      image = uploadResult.secure_url;
+    }
     const [result] = await db.query(
       `INSERT INTO customers 
-      (customer_code, full_name, phone, email, address, gender, birthday)
-      VALUES (?,?,?,?,?,?,?)`,
-      [genCode(), full_name, phone, email, address, gender, birthday],
+      (customer_code, full_name, phone, email, address, gender, birthday,image2)
+      VALUES (?,?,?,?,?,?,?,?)`,
+      [genCode(), full_name, phone, email, address, gender, birthday, image],
     );
 
     await db.query("INSERT INTO customer_loyalty (customer_id) VALUES (?)", [
@@ -106,7 +49,7 @@ exports.createCustomer = async (req, res) => {
   }
 };
 
-// 2. Get All Customers
+
 exports.getCustomers = async (req, res) => {
   try {
     const [rows] = await db.query(`
@@ -122,7 +65,7 @@ exports.getCustomers = async (req, res) => {
   }
 };
 
-// 3. Get Customer Detail (Profile + History + Debt)
+
 exports.getCustomerDetail = async (req, res) => {
   try {
     const { id } = req.params;
@@ -166,7 +109,7 @@ exports.getCustomerDetail = async (req, res) => {
   }
 };
 
-// 4. Update Customer
+
 exports.updateCustomer = async (req, res) => {
   try {
     const { id } = req.params;
@@ -185,7 +128,7 @@ exports.updateCustomer = async (req, res) => {
   }
 };
 
-// 5. Delete Customer
+
 exports.deleteCustomer = async (req, res) => {
   try {
     const { id } = req.params;
@@ -196,7 +139,6 @@ exports.deleteCustomer = async (req, res) => {
   }
 };
 
-// 6. Analytics
 exports.customerAnalytics = async (req, res) => {
   try {
     const [top] = await db.query(`

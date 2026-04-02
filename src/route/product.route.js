@@ -22,6 +22,9 @@ function verifyToken(req, res, next) {
   });
 }
 const multer = require("multer");
+const upload = multer({
+  storage: multer.memoryStorage(),
+});
 
 const uploadExcel = multer({
   storage: multer.memoryStorage(),
@@ -37,9 +40,6 @@ const uploadExcel = multer({
   },
 });
 
-const upload = multer({
-  storage: multer.memoryStorage(),
-});
 
 const product = (app) => {
   app.get("/api/send-summary-now", product_controller.sendDailySummary);

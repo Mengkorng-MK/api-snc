@@ -487,7 +487,7 @@ const getOneInvoice = async (req, res) => {
         ON d.order_detail_id = od.order_detail_id
       LEFT JOIN customers c
         ON c.customer_id = o.customer_id
-      WHERE i.id = ?
+      WHERE i.order_id = ?
       `,
       [id],
     );

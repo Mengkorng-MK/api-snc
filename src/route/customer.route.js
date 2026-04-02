@@ -1,15 +1,14 @@
+const multer = require("multer");
 // routes/customer.routes.js
 const c = require("../controller/customer.controller");
 const home = require("../controller/home.controller");
+const upload = multer({
+  storage: multer.memoryStorage(),
+});
 const customers = (app) => {
-  // app.post("/api/customers", customer.create);
-  // app.get("/api/customers", customer.findAll);
-  // app.get("/api/customers/:id", customer.findOne);
-  // app.put("/api/customers/:id", customer.update);
-  // app.delete("/api/customers/:id", customer.remove);
-  // app.get("/api/home", home.getHomeData);
   app.get("/api/home", home.getHomeData);
-  app.post("/api/customers", c.createCustomer);
+  app.post("/api/customers", upload.single("image"), c.createCustomer);
+
   app.get("/api/customers", c.getCustomers);
   app.get("/api/customers/analytics", c.customerAnalytics);
   app.get("/api/customers/:id", c.getCustomerDetail);
@@ -17,3 +16,4 @@ const customers = (app) => {
   app.delete("/api/customers/:id", c.deleteCustomer);
 };
 module.exports = customers;
+
