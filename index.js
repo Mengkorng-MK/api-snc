@@ -1,4 +1,4 @@
-const serverless = require("serverless-http");
+// const serverless = require("serverless-http");
 process.on("uncaughtException", (err) => {
   console.error("❌ ERROR:", err);
   console.log("Press any key to exit...");
@@ -637,13 +637,13 @@ cron.schedule("59 23 * * *", async () => {
 /* ---------------- START SERVER ---------------- */
 
 // ✅ ONLY for local
-if (process.env.NODE_ENV !== "production") {
-  app.listen(3002, () => {
-    console.log("Server running on http://localhost:3002");
-  });
-}
+// if (process.env.NODE_ENV !== "production") {
+app.listen(3002, () => {
+  console.log("Server running on http://localhost:3002");
+});
+// }
 
 // ✅ REQUIRED for Vercel
 // export default serverless(app);
-module.exports = serverless(app);
+// module.exports = serverless(app);
 
