@@ -362,7 +362,7 @@ const getByDepartment = async (req, res) => {
   }
 };
 
-const getDepartments = async (req, res) => {
+const getDepartments2 = async (req, res) => {
   try {
     const [rows] = await db.query(
       'SELECT DISTINCT department FROM staff WHERE status = "active" ORDER BY department',
@@ -374,6 +374,124 @@ const getDepartments = async (req, res) => {
     res
       .status(500)
       .json({ error: "Failed to fetch departments", details: err.message });
+  }
+};
+const getDepartments = async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      "SELECT id, name, description, manager_id FROM departments ORDER BY name"
+    );
+
+    res.json(rows); // ✅ return full data
+  } catch (err) {
+    console.error("Get departments error:", err);
+    res.status(500).json({
+      error: "Failed to fetch departments",
+      details: err.message,
+    });
+  }
+};
+const createDepartment = async (req, res) => {
+  try {
+    const { name, description, manager_id } = req.body;
+
+    // ✅ validation
+    if (!name) {
+      return res.status(400).json({ error: "Department name is required" });
+    }
+
+    // ✅ insert into DB
+    const [result] = await db.query(
+      `INSERT INTO departments (name, description, manager_id,status)
+       VALUES (?, ?, ?,?)`,
+      [name, description || null, manager_id || null, "active"]
+    );
+
+    res.status(201).json({
+      message: "Department created successfully",
+      department_id: result.insertId,
+    });
+  } catch (err) {
+    console.error("Create department error:", err);
+    res.status(500).json({
+      error: "Failed to create department",
+      details: err.message,
+    });
+  }
+};
+const updateDepartment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, description, manager_id } = req.body;
+
+    // ✅ validation
+    if (!name) {
+      return res.status(400).json({ error: "Department name is required" });
+    }
+
+    // ✅ check exists
+    const [existing] = await db.query(
+      "SELECT id FROM departments WHERE id = ?",
+      [id]
+    );
+
+    if (existing.length === 0) {
+      return res.status(404).json({ error: "Department not found" });
+    }
+
+    // ✅ update
+    await db.query(
+      `UPDATE departments 
+       SET name = ?, description = ?, manager_id = ?
+       WHERE id = ?`,
+      [name, description || null, manager_id || null, id]
+    );
+
+    res.json({ message: "Department updated successfully" });
+  } catch (err) {
+    console.error("Update department error:", err);
+    res.status(500).json({
+      error: "Failed to update department",
+      details: err.message,
+    });
+  }
+};
+const deleteDepartment = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // ✅ check exists
+    const [existing] = await db.query(
+      "SELECT id FROM departments WHERE id = ?",
+      [id]
+    );
+
+    if (existing.length === 0) {
+      return res.status(404).json({ error: "Department not found" });
+    }
+
+    // ⚠️ optional: check if used in staff table
+    const [used] = await db.query(
+      "SELECT id FROM staff WHERE department_id = ? LIMIT 1",
+      [id]
+    );
+
+    if (used.length > 0) {
+      return res.status(400).json({
+        error: "Cannot delete department. It is assigned to staff.",
+      });
+    }
+
+    // ✅ delete
+    await db.query("DELETE FROM departments WHERE id = ?", [id]);
+
+    res.json({ message: "Department deleted successfully" });
+  } catch (err) {
+    console.error("Delete department error:", err);
+    res.status(500).json({
+      error: "Failed to delete department",
+      details: err.message,
+    });
   }
 };
 
@@ -401,5 +519,8 @@ module.exports = {
   search,
   getByDepartment,
   getDepartments,
+  createDepartment,
+  updateDepartment,
+  deleteDepartment,
   getPositions,
 };

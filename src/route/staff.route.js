@@ -79,6 +79,9 @@ const staffRoutes = (app) => {
 
   // ===== DEPARTMENTS & POSITIONS =====
   app.get("/api/departments", staffController.getDepartments);
+  app.post("/api/departments", staffController.createDepartment);
+  app.delete("/api/departments/:id", staffController.deleteDepartment);
+  app.put("/api/departments/:id", staffController.updateDepartment);
   app.get("/api/positions", staffController.getPositions);
 };
 
