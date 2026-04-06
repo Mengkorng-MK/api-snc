@@ -19,7 +19,14 @@ const generateStaffCode = async () => {
 
 const getAll = async (req, res) => {
   try {
-    const { status, department, position, search, page = 1, limit = 10 } = req.query;
+    const {
+      status,
+      department,
+      position,
+      search,
+      page = 1,
+      limit = 10,
+    } = req.query;
 
     let whereConditions = [];
     let params = [];
@@ -131,7 +138,8 @@ const create = async (req, res) => {
     const profile_image = req.file ? req.file.filename : null;
 
     if (req.file) {
-      const base64 = req.file.buffer.toString("base64");
+      const fileBuffer = fs.readFileSync(req.file.path);
+      const base64 = fileBuffer.toString("base64");
       const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
       const uploadResult = await cloudinary.uploader.upload(dataURI, {
@@ -218,7 +226,6 @@ const update = async (req, res) => {
     emergency_contact_relationship,
   } = req.body;
 
-
   try {
     const { id } = req.params;
     connection = await db.getConnection();
@@ -269,7 +276,6 @@ const update = async (req, res) => {
         await cloudinary.uploader.destroy(publicId);
       }
     }
-
 
     // Handle file upload
     const profile_image = req.file ? req.file.filename : undefined;
@@ -485,7 +491,7 @@ const getDepartments2 = async (req, res) => {
 const getDepartments = async (req, res) => {
   try {
     const [rows] = await db.query(
-      "SELECT id, name, description, manager_id FROM departments ORDER BY name"
+      "SELECT id, name, description, manager_id FROM departments ORDER BY name",
     );
 
     res.json(rows); // ✅ return full data
@@ -510,7 +516,7 @@ const createDepartment = async (req, res) => {
     const [result] = await db.query(
       `INSERT INTO departments (name, description, manager_id,status)
        VALUES (?, ?, ?,?)`,
-      [name, description || null, manager_id || null, "active"]
+      [name, description || null, manager_id || null, "active"],
     );
 
     res.status(201).json({
@@ -538,7 +544,7 @@ const updateDepartment = async (req, res) => {
     // ✅ check exists
     const [existing] = await db.query(
       "SELECT id FROM departments WHERE id = ?",
-      [id]
+      [id],
     );
 
     if (existing.length === 0) {
@@ -550,7 +556,7 @@ const updateDepartment = async (req, res) => {
       `UPDATE departments 
        SET name = ?, description = ?, manager_id = ?
        WHERE id = ?`,
-      [name, description || null, manager_id || null, id]
+      [name, description || null, manager_id || null, id],
     );
 
     res.json({ message: "Department updated successfully" });
@@ -569,7 +575,7 @@ const deleteDepartment = async (req, res) => {
     // ✅ check exists
     const [existing] = await db.query(
       "SELECT id FROM departments WHERE id = ?",
-      [id]
+      [id],
     );
 
     if (existing.length === 0) {
@@ -579,7 +585,7 @@ const deleteDepartment = async (req, res) => {
     // ⚠️ optional: check if used in staff table
     const [used] = await db.query(
       "SELECT id FROM staff WHERE department = ? LIMIT 1",
-      [name]
+      [name],
     );
 
     if (used.length > 0) {

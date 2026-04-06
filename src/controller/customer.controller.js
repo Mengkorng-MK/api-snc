@@ -1,9 +1,7 @@
-
 const db = require("../util/db");
 const cloudinary = require("../../cloudinary");
-
+const fs = require("fs");
 const genCode = () => "CUS" + Math.floor(10000 + Math.random() * 90000);
-
 
 exports.createCustomer = async (req, res) => {
   let image = null;
@@ -18,7 +16,8 @@ exports.createCustomer = async (req, res) => {
       return res.status(400).json({ message: "Phone already exists" });
     // ✅ Upload image to Cloudinary
     if (req.file) {
-      const base64 = req.file.buffer.toString("base64");
+      const fileBuffer = fs.readFileSync(req.file.path);
+      const base64 = fileBuffer.toString("base64");
       const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
       const uploadResult = await cloudinary.uploader.upload(dataURI, {
@@ -49,7 +48,6 @@ exports.createCustomer = async (req, res) => {
   }
 };
 
-
 exports.getCustomers = async (req, res) => {
   try {
     const [rows] = await db.query(`
@@ -64,7 +62,6 @@ exports.getCustomers = async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 };
-
 
 exports.getCustomerDetail = async (req, res) => {
   try {
@@ -109,7 +106,6 @@ exports.getCustomerDetail = async (req, res) => {
   }
 };
 
-
 exports.updateCustomer = async (req, res) => {
   try {
     const { id } = req.params;
@@ -127,7 +123,6 @@ exports.updateCustomer = async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 };
-
 
 exports.deleteCustomer = async (req, res) => {
   try {
