@@ -1,6 +1,7 @@
 // controller/staff.controller.js
 const db = require("../util/db");
-
+const cloudinary = require("../../cloudinary");
+const fs = require("fs");
 // Helper function to generate staff code
 const generateStaffCode = async () => {
   const [rows] = await db.query(
@@ -18,7 +19,7 @@ const generateStaffCode = async () => {
 
 const getAll = async (req, res) => {
   try {
-    const { status, department, position, page = 1, limit = 10 } = req.query;
+    const { status, department, position, search, page = 1, limit = 10 } = req.query;
 
     let whereConditions = [];
     let params = [];
@@ -36,6 +37,10 @@ const getAll = async (req, res) => {
     if (position) {
       whereConditions.push("position = ?");
       params.push(position);
+    }
+    if (search) {
+      whereConditions.push("first_name = ?");
+      params.push(search);
     }
 
     const whereClause =
@@ -98,6 +103,7 @@ const getById = async (req, res) => {
 };
 
 const create = async (req, res) => {
+  let image = null;
   try {
     const {
       first_name,
@@ -124,6 +130,21 @@ const create = async (req, res) => {
     // Handle file upload
     const profile_image = req.file ? req.file.filename : null;
 
+    if (req.file) {
+      const base64 = req.file.buffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
+
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "staffs",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
+
+      image = uploadResult.secure_url;
+    }
     const [result] = await db.query(
       `INSERT INTO staff (
         staff_code, first_name, last_name, gender, date_of_birth,
@@ -141,7 +162,8 @@ const create = async (req, res) => {
         phone,
         email,
         address,
-        profile_image,
+        // profile_image,
+        image,
         position,
         department,
         employment_type,
@@ -175,26 +197,79 @@ const create = async (req, res) => {
 };
 
 const update = async (req, res) => {
+  let newImage = null;
+  let connection;
+  const {
+    first_name,
+    last_name,
+    gender,
+    date_of_birth,
+    phone,
+    email,
+    address,
+    position,
+    department,
+    employment_type,
+    base_salary,
+    salary_type,
+    status,
+    emergency_contact_name,
+    emergency_contact_phone,
+    emergency_contact_relationship,
+  } = req.body;
+
+
   try {
     const { id } = req.params;
-    const {
-      first_name,
-      last_name,
-      gender,
-      date_of_birth,
-      phone,
-      email,
-      address,
-      position,
-      department,
-      employment_type,
-      base_salary,
-      salary_type,
-      status,
-      emergency_contact_name,
-      emergency_contact_phone,
-      emergency_contact_relationship,
-    } = req.body;
+    connection = await db.getConnection();
+
+    // 1️⃣ Get current image
+    const [rows] = await connection.query(
+      "SELECT profile_image FROM staff WHERE id = ?",
+      [id],
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        Error: true,
+        message: `Staff with ID ${id} not found.`,
+      });
+    }
+
+    const oldImage = rows[0].profile_image; // Cloudinary URL
+
+    // 2️⃣ Upload new image to Cloudinary (if exists)
+    if (req.file) {
+      // const base64 = req.file.buffer.toString("base64");
+      // const dataURI = `data:${req.file.mimetype};base64,${base64}`;
+
+      const fileBuffer = fs.readFileSync(req.file.path);
+      const base64 = fileBuffer.toString("base64");
+      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
+
+      const uploadResult = await cloudinary.uploader.upload(dataURI, {
+        folder: "staffs",
+        transformation: [
+          { width: 800, crop: "limit" },
+          { quality: "auto" },
+          { fetch_format: "auto" },
+        ],
+      });
+
+      newImage = uploadResult.secure_url;
+
+      // 🔥 Optional: delete old image from Cloudinary
+      if (oldImage && oldImage.includes("cloudinary")) {
+        const publicId = oldImage
+          .split("/")
+          .slice(-2)
+          .join("/")
+          .replace(/\.[^/.]+$/, "");
+
+        await cloudinary.uploader.destroy(publicId);
+      }
+    }
+
 
     // Handle file upload
     const profile_image = req.file ? req.file.filename : undefined;
@@ -230,9 +305,13 @@ const update = async (req, res) => {
       updateFields.push("address = ?");
       params.push(address);
     }
-    if (profile_image !== undefined) {
+    // if (profile_image !== undefined) {
+    //   updateFields.push("profile_image = ?");
+    //   params.push(profile_image);
+    // }
+    if (newImage) {
       updateFields.push("profile_image = ?");
-      params.push(profile_image);
+      params.push(newImage);
     }
     if (position !== undefined) {
       updateFields.push("position = ?");
@@ -298,6 +377,33 @@ const update = async (req, res) => {
 const deleteStaff = async (req, res) => {
   try {
     const { id } = req.params;
+    let connection;
+
+    connection = await db.getConnection();
+
+    // 1️⃣ Check if product exists
+    const [exist] = await connection.query(
+      "SELECT id, profile_image FROM staff WHERE id = ? ",
+      [id],
+    );
+
+    if (exist.length === 0) {
+      return res.status(404).json({
+        Error: true,
+        message: "រកមិនឃើញ Staff នេះទេ!",
+      });
+    }
+
+    // 2️⃣ Delete image from Cloudinary (if exists)
+    if (exist[0].profile_image) {
+      const publicId = exist[0].profile_image
+        .split("/")
+        .slice(-2)
+        .join("/")
+        .replace(/\.[^/.]+$/, ""); // extract "products/filename"
+
+      await cloudinary.uploader.destroy(publicId);
+    }
 
     const [result] = await db.query("DELETE FROM staff WHERE id = ?", [id]);
 
@@ -458,7 +564,7 @@ const updateDepartment = async (req, res) => {
 };
 const deleteDepartment = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { id, name } = req.params;
 
     // ✅ check exists
     const [existing] = await db.query(
@@ -472,8 +578,8 @@ const deleteDepartment = async (req, res) => {
 
     // ⚠️ optional: check if used in staff table
     const [used] = await db.query(
-      "SELECT id FROM staff WHERE department_id = ? LIMIT 1",
-      [id]
+      "SELECT id FROM staff WHERE department = ? LIMIT 1",
+      [name]
     );
 
     if (used.length > 0) {

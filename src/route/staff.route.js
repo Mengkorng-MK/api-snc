@@ -43,6 +43,7 @@ const staffRoutes = (app) => {
   app.post("/api/timesheet/clock-in", timesheetController.clockIn);
   app.post("/api/timesheet/clock-out", timesheetController.clockOut);
   app.post("/api/timesheet", timesheetController.create);
+  app.post("/api/creat-timesheet", timesheetController.createBulk);
   app.put("/api/timesheet/:id", timesheetController.update);
   app.delete("/api/timesheet/:id", timesheetController.delete);
   app.put("/api/timesheet/:id/approve", timesheetController.approve);
@@ -80,7 +81,7 @@ const staffRoutes = (app) => {
   // ===== DEPARTMENTS & POSITIONS =====
   app.get("/api/departments", staffController.getDepartments);
   app.post("/api/departments", staffController.createDepartment);
-  app.delete("/api/departments/:id", staffController.deleteDepartment);
+  app.delete("/api/departments/:id/:name", staffController.deleteDepartment);
   app.put("/api/departments/:id", staffController.updateDepartment);
   app.get("/api/positions", staffController.getPositions);
 };

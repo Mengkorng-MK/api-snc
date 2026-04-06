@@ -39,11 +39,15 @@ const getAll = async (req, res) => {
     let whereConditions = [];
     let params = [];
 
+    // ✅ 1. Default to TODAY if no date filter
     if (startDate && endDate) {
       whereConditions.push("t.date BETWEEN ? AND ?");
       params.push(startDate, endDate);
+    } else {
+      whereConditions.push("DATE(t.date) = CURDATE()");
     }
 
+    // ✅ 2. Optional filters
     if (status) {
       whereConditions.push("t.status = ?");
       params.push(status);
@@ -54,15 +58,13 @@ const getAll = async (req, res) => {
       params.push(staffId);
     }
 
-    const whereClause =
-      whereConditions.length > 0
-        ? "WHERE " + whereConditions.join(" AND ")
-        : "";
+    const whereClause = "WHERE " + whereConditions.join(" AND ");
 
     const [rows] = await db.query(
       `SELECT 
         t.*,
         CONCAT(s.first_name, ' ', s.last_name) as staff_name,
+        s.profile_image as image,
         s.staff_code,
         s.position,
         s.department
@@ -70,15 +72,16 @@ const getAll = async (req, res) => {
        JOIN staff s ON s.id = t.staff_id
        ${whereClause}
        ORDER BY t.date DESC, t.clock_in DESC`,
-      params,
+      params
     );
 
     res.json(rows);
   } catch (err) {
-    console.error("Get all timesheet error:", err);
-    res
-      .status(500)
-      .json({ error: "Failed to fetch timesheet", details: err.message });
+    console.error("Get timesheet error:", err);
+    res.status(500).json({
+      error: "Failed to fetch timesheet",
+      details: err.message,
+    });
   }
 };
 
@@ -247,8 +250,10 @@ const clockOut = async (req, res) => {
 };
 
 const create = async (req, res) => {
+  let connection;
+
   try {
-    const {
+    let {
       staff_id,
       date,
       clock_in,
@@ -258,37 +263,248 @@ const create = async (req, res) => {
       notes,
     } = req.body;
 
-    const hours = calculateHours(clock_in, clock_out, break_start, break_end);
+    // ✅ Required fields
+    if (!staff_id || !date) {
+      return res.status(400).json({
+        error: "staff_id and date are required",
+      });
+    }
 
-    const [result] = await db.query(
+    // ✅ Normalize empty string → null
+    const normalizeTime = (val) => (val === "" ? null : val);
+
+    clock_in = normalizeTime(clock_in);
+    clock_out = normalizeTime(clock_out);
+    break_start = normalizeTime(break_start);
+    break_end = normalizeTime(break_end);
+
+    // ✅ Default hours
+    let hours = {
+      total_hours: 0,
+      regular_hours: 0,
+      overtime_hours: 0,
+      break_hours: 0,
+    };
+
+    // ✅ Only calculate if both exist
+    if (clock_in && clock_out) {
+      const toMinutes = (time) => {
+        if (!time) return null;
+        const parts = time.split(":").map(Number);
+        if (parts.length < 2 || parts.some(isNaN)) return null;
+
+        const [h, m, s = 0] = parts;
+        return h * 60 + m + s / 60;
+      };
+
+      const calculateHours = (clockIn, clockOut, breakStart, breakEnd) => {
+        let start = toMinutes(clockIn);
+        let end = toMinutes(clockOut);
+
+        if (start === null || end === null) {
+          throw new Error("Invalid clock_in or clock_out format");
+        }
+
+        // overnight shift
+        if (end < start) end += 24 * 60;
+
+        let breakMinutes = 0;
+
+        if (breakStart && breakEnd) {
+          let bStart = toMinutes(breakStart);
+          let bEnd = toMinutes(breakEnd);
+
+          if (bStart !== null && bEnd !== null) {
+            if (bEnd < bStart) bEnd += 24 * 60;
+            breakMinutes = bEnd - bStart;
+          }
+        }
+
+        const totalMinutes = end - start - breakMinutes;
+
+        const total_hours = totalMinutes / 60;
+        const regular_hours = Math.min(total_hours, 8);
+        const overtime_hours = Math.max(total_hours - 8, 0);
+        const break_hours = breakMinutes / 60;
+
+        return {
+          total_hours,
+          regular_hours,
+          overtime_hours,
+          break_hours,
+        };
+      };
+
+      hours = calculateHours(clock_in, clock_out, break_start, break_end);
+    }
+
+    // ✅ Format datetime (if using DATETIME in MySQL)
+    const formatDateTime = (date, time) => {
+      if (!time) return null;
+      return `${date} ${time}`;
+    };
+
+    connection = await db.getConnection();
+
+    const [result] = await connection.query(
       `INSERT INTO timesheet (
-        staff_id, date, clock_in, clock_out, break_start, break_end,
+        staff_id, date, clock_in, clock_out,
+        break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        staff_id,
+        date,
+        formatDateTime(date, clock_in),
+        formatDateTime(date, clock_out),
+        formatDateTime(date, break_start),
+        formatDateTime(date, break_end),
+        hours.total_hours,
+        hours.regular_hours,
+        hours.overtime_hours,
+        hours.break_hours,
+        notes || null,
+      ]
+    );
+
+    return res.status(201).json({
+      message: "Timesheet created successfully",
+      id: result.insertId,
+      data: {
         staff_id,
         date,
         clock_in,
         clock_out,
         break_start,
         break_end,
-        hours.total_hours,
-        hours.regular_hours,
-        hours.overtime_hours,
-        hours.break_hours,
+        ...hours,
         notes,
-      ],
-    );
-
-    res.status(201).json({
-      message: "Timesheet created successfully",
-      id: result.insertId,
+      },
     });
   } catch (err) {
-    console.error("Create timesheet error:", err);
-    res
-      .status(500)
-      .json({ error: "Failed to create timesheet", details: err.message });
+    console.error("❌ Create timesheet error:", err);
+
+    return res.status(500).json({
+      error: "Failed to create timesheet",
+      details: err.message,
+    });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+const createBulk = async (req, res) => {
+  let connection;
+
+  try {
+    let {
+      staff_ids,
+      month, // format: YYYY-MM
+      clock_in,
+      clock_out,
+      break_start,
+      break_end,
+      notes,
+    } = req.body;
+
+    // ✅ Validate
+    if (!staff_ids || !Array.isArray(staff_ids) || staff_ids.length === 0) {
+      return res.status(400).json({ error: "staff_ids is required" });
+    }
+
+    if (!month) {
+      return res.status(400).json({ error: "month is required (YYYY-MM)" });
+    }
+
+    // ✅ Normalize time
+    const normalizeTime = (val) => (val === "" ? null : val);
+
+    clock_in = normalizeTime(clock_in);
+    clock_out = normalizeTime(clock_out);
+    break_start = normalizeTime(break_start);
+    break_end = normalizeTime(break_end);
+
+    // ✅ Generate all dates in month
+    const getDaysInMonth = (monthStr) => {
+      const [year, month] = monthStr.split("-").map(Number);
+      const days = new Date(year, month, 0).getDate();
+
+      const dates = [];
+      for (let i = 1; i <= days; i++) {
+        const day = String(i).padStart(2, "0");
+        dates.push(`${year}-${String(month).padStart(2, "0")}-${day}`);
+      }
+      return dates;
+    };
+
+    const dates = getDaysInMonth(month);
+
+    // ✅ Format datetime
+    const formatDateTime = (date, time) => {
+      if (!time) return null;
+      return `${date} ${time}`;
+    };
+
+    // ✅ Default hours (draft = 0)
+    const defaultHours = {
+      total_hours: 0,
+      regular_hours: 0,
+      overtime_hours: 0,
+      break_hours: 0,
+    };
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    let insertValues = [];
+
+    // 🔁 Loop staff + dates
+    for (const staff_id of staff_ids) {
+      for (const date of dates) {
+        insertValues.push([
+          staff_id,
+          date,
+          formatDateTime(date, clock_in),
+          formatDateTime(date, clock_out),
+          formatDateTime(date, break_start),
+          formatDateTime(date, break_end),
+          defaultHours.total_hours,
+          defaultHours.regular_hours,
+          defaultHours.overtime_hours,
+          defaultHours.break_hours,
+          notes || null,
+        ]);
+      }
+    }
+
+    // ✅ Bulk Insert
+    const [result] = await connection.query(
+      `INSERT INTO timesheet (
+        staff_id, date, clock_in, clock_out,
+        break_start, break_end,
+        total_hours, regular_hours, overtime_hours, break_hours, notes
+      ) VALUES ?`,
+      [insertValues]
+    );
+
+    await connection.commit();
+
+    return res.status(201).json({
+      message: "Bulk timesheet created successfully",
+      inserted: result.affectedRows,
+      staff_count: staff_ids.length,
+      days_per_staff: dates.length,
+    });
+  } catch (err) {
+    if (connection) await connection.rollback();
+
+    console.error("❌ Bulk create timesheet error:", err);
+
+    return res.status(500).json({
+      error: "Failed to create bulk timesheet",
+      details: err.message,
+    });
+  } finally {
+    if (connection) connection.release();
   }
 };
 
@@ -482,4 +698,5 @@ module.exports = {
   delete: deleteTimesheet,
   approve,
   getReport,
+  createBulk
 };
