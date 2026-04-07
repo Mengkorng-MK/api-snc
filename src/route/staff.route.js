@@ -43,7 +43,8 @@ const staffRoutes = (app) => {
   app.post("/api/timesheet/clock-in", timesheetController.clockIn);
   app.post("/api/timesheet/clock-out", timesheetController.clockOut);
   app.post("/api/timesheet", timesheetController.create);
-  app.post("/api/creat-timesheet", timesheetController.createBulk);
+  // app.post("/api/creat-timesheet", timesheetController.createBulk);
+  app.post("/api/creat-timesheet", timesheetController.createBulkTimesheet);
   app.put("/api/timesheet/:id", timesheetController.update);
   app.delete("/api/timesheet/:id", timesheetController.delete);
   app.put("/api/timesheet/:id/approve", timesheetController.approve);

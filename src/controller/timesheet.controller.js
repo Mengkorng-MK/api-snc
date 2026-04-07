@@ -34,17 +34,22 @@ const calculateHours = (clockIn, clockOut, breakStart, breakEnd) => {
 
 const getAll = async (req, res) => {
   try {
-    const { startDate, endDate, status, staffId } = req.query;
+    const { startDate, endDate, status, staffId, staffName, department } = req.query;
+
 
     let whereConditions = [];
     let params = [];
 
     // ✅ 1. Default to TODAY if no date filter
-    if (startDate && endDate) {
-      whereConditions.push("t.date BETWEEN ? AND ?");
-      params.push(startDate, endDate);
-    } else {
-      whereConditions.push("DATE(t.date) = CURDATE()");
+    // if (startDate || endDate) {
+    //   whereConditions.push("t.date BETWEEN ? AND ?");
+    //   params.push(startDate, endDate);
+    // } else {
+    //   whereConditions.push("DATE(t.date) = CURDATE()");
+    // }
+    if (endDate) {
+      whereConditions.push("t.date = ?");
+      params.push(endDate);
     }
 
     // ✅ 2. Optional filters
@@ -56,6 +61,14 @@ const getAll = async (req, res) => {
     if (staffId) {
       whereConditions.push("t.staff_id = ?");
       params.push(staffId);
+    }
+    if (staffName) {
+      whereConditions.push("t.staff_name = ?");
+      params.push(staffName);
+    }
+    if (department) {
+      whereConditions.push("t.department = ?");
+      params.push(department);
     }
 
     const whereClause = "WHERE " + whereConditions.join(" AND ");
@@ -255,6 +268,7 @@ const create = async (req, res) => {
   try {
     let {
       staff_id,
+      staff_name,
       date,
       clock_in,
       clock_out,
@@ -348,12 +362,13 @@ const create = async (req, res) => {
 
     const [result] = await connection.query(
       `INSERT INTO timesheet (
-        staff_id, date, clock_in, clock_out,
+        staff_id,staff_name, date, clock_in, clock_out,
         break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         staff_id,
+        staff_name,
         date,
         formatDateTime(date, clock_in),
         formatDateTime(date, clock_out),
@@ -398,6 +413,8 @@ const createBulk = async (req, res) => {
   try {
     let {
       staff_ids,
+      staff_name,
+      department,
       month, // format: YYYY-MM
       clock_in,
       clock_out,
@@ -480,6 +497,140 @@ const createBulk = async (req, res) => {
     const [result] = await connection.query(
       `INSERT INTO timesheet (
         staff_id, date, clock_in, clock_out,
+        break_start, break_end,
+        total_hours, regular_hours, overtime_hours, break_hours, notes
+      ) VALUES ?`,
+      [insertValues]
+    );
+
+    await connection.commit();
+
+    return res.status(201).json({
+      message: "Bulk timesheet created successfully",
+      inserted: result.affectedRows,
+      staff_count: staff_ids.length,
+      days_per_staff: dates.length,
+    });
+  } catch (err) {
+    if (connection) await connection.rollback();
+
+    console.error("❌ Bulk create timesheet error:", err);
+
+    return res.status(500).json({
+      error: "Failed to create bulk timesheet",
+      details: err.message,
+    });
+  } finally {
+    if (connection) connection.release();
+  }
+};
+// File: controllers/timesheetController.js
+
+const createBulkTimesheet = async (req, res) => {
+  let connection;
+
+  try {
+    let {
+      staff_ids,
+      staff_name,
+      department,
+      month, // format YYYY-MM
+      clock_in,
+      clock_out,
+      break_start,
+      break_end,
+      notes,
+    } = req.body;
+
+    // ✅ Validate
+    if (
+      !staff_ids ||
+      !Array.isArray(staff_ids) ||
+      staff_ids.length === 0 ||
+      !staff_name ||
+      !Array.isArray(staff_name) ||
+      staff_name.length !== staff_ids.length ||
+      !department ||
+      !Array.isArray(department) ||
+      department.length !== staff_ids.length
+    ) {
+      return res.status(400).json({
+        error:
+          "staff_ids, staff_name, and department arrays are required and must have the same length",
+      });
+    }
+
+    if (!month) {
+      return res.status(400).json({ error: "month is required (YYYY-MM)" });
+    }
+
+    // ✅ Normalize time
+    const normalizeTime = (val) => (val === "" ? null : val);
+    clock_in = normalizeTime(clock_in);
+    clock_out = normalizeTime(clock_out);
+    break_start = normalizeTime(break_start);
+    break_end = normalizeTime(break_end);
+
+    // ✅ Generate all dates in month
+    const getDaysInMonth = (monthStr) => {
+      const [year, month] = monthStr.split("-").map(Number);
+      const days = new Date(year, month, 0).getDate();
+      const dates = [];
+      for (let i = 1; i <= days; i++) {
+        const day = String(i).padStart(2, "0");
+        dates.push(`${year}-${String(month).padStart(2, "0")}-${day}`);
+      }
+      return dates;
+    };
+
+    const dates = getDaysInMonth(month);
+
+    // ✅ Format datetime
+    const formatDateTime = (date, time) => (time ? `${date} ${time}` : null);
+
+    // ✅ Default hours
+    const defaultHours = {
+      total_hours: 0,
+      regular_hours: 0,
+      overtime_hours: 0,
+      break_hours: 0,
+    };
+
+    // ✅ Start transaction
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    const insertValues = [];
+
+    // 🔁 Loop staff + dates
+    for (let i = 0; i < staff_ids.length; i++) {
+      const staff_id = staff_ids[i];
+      const staffName = staff_name[i];
+      const dept = department[i];
+
+      for (const date of dates) {
+        insertValues.push([
+          staff_id,
+          staffName,
+          dept,
+          date,
+          formatDateTime(date, clock_in),
+          formatDateTime(date, clock_out),
+          formatDateTime(date, break_start),
+          formatDateTime(date, break_end),
+          defaultHours.total_hours,
+          defaultHours.regular_hours,
+          defaultHours.overtime_hours,
+          defaultHours.break_hours,
+          notes || null,
+        ]);
+      }
+    }
+
+    // ✅ Bulk insert
+    const [result] = await connection.query(
+      `INSERT INTO timesheet (
+        staff_id,staff_name,department, date, clock_in, clock_out,
         break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
       ) VALUES ?`,
@@ -698,5 +849,6 @@ module.exports = {
   delete: deleteTimesheet,
   approve,
   getReport,
-  createBulk
+  createBulk,
+  createBulkTimesheet
 };
