@@ -34,8 +34,8 @@ const calculateHours = (clockIn, clockOut, breakStart, breakEnd) => {
 
 const getAll = async (req, res) => {
   try {
-    const { startDate, endDate, status, staffId, staffName, department } = req.query;
-
+    const { startDate, endDate, status, staffId, staffName, department } =
+      req.query;
 
     let whereConditions = [];
     let params = [];
@@ -85,7 +85,7 @@ const getAll = async (req, res) => {
        JOIN staff s ON s.id = t.staff_id
        ${whereClause}
        ORDER BY t.date DESC, t.clock_in DESC`,
-      params
+      params,
     );
 
     res.json(rows);
@@ -139,8 +139,22 @@ const getByStaff = async (req, res) => {
       params.push(startDate, endDate);
     }
 
+    // const [rows] = await db.query(
+    //   `SELECT * FROM timesheet
+    //    ${whereClause}
+    //    ORDER BY date DESC`,
+    //   params,
+    // );
     const [rows] = await db.query(
-      `SELECT * FROM timesheet 
+      `SELECT
+        t.*,
+        CONCAT(s.first_name, ' ', s.last_name) as staff_name,
+        s.profile_image as image,
+        s.staff_code,
+        s.position,
+        s.department
+       FROM timesheet t
+       JOIN staff s ON s.id = t.staff_id
        ${whereClause}
        ORDER BY date DESC`,
       params,
@@ -379,7 +393,7 @@ const create = async (req, res) => {
         hours.overtime_hours,
         hours.break_hours,
         notes || null,
-      ]
+      ],
     );
 
     return res.status(201).json({
@@ -500,7 +514,7 @@ const createBulk = async (req, res) => {
         break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
       ) VALUES ?`,
-      [insertValues]
+      [insertValues],
     );
 
     await connection.commit();
@@ -634,7 +648,7 @@ const createBulkTimesheet = async (req, res) => {
         break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
       ) VALUES ?`,
-      [insertValues]
+      [insertValues],
     );
 
     await connection.commit();
@@ -850,5 +864,5 @@ module.exports = {
   approve,
   getReport,
   createBulk,
-  createBulkTimesheet
+  createBulkTimesheet,
 };

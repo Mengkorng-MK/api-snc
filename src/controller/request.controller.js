@@ -115,7 +115,7 @@ const getById = async (req, res) => {
 };
 
 const getByStaff = async (req, res) => {
-  return;
+  
   try {
     const { staffId } = req.params;
     const { status, year } = req.query;
