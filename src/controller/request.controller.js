@@ -6,8 +6,9 @@ const getAll = async (req, res) => {
     const {
       status,
       request_type,
-      startDate,
+      start_date,
       endDate,
+      staff_name,
       page = 1,
       limit = 10,
     } = req.query;
@@ -25,9 +26,17 @@ const getAll = async (req, res) => {
       params.push(request_type);
     }
 
-    if (startDate && endDate) {
-      whereConditions.push("r.start_date >= ? AND r.end_date <= ?");
-      params.push(startDate, endDate);
+    // if (startDate && endDate) {
+    //   whereConditions.push("r.start_date >= ? AND r.end_date <= ?");
+    //   params.push(startDate, endDate);
+    // }
+    if (start_date) {
+      whereConditions.push("r.start_date=?");
+      params.push(start_date);
+    }
+    if (staff_name) {
+      whereConditions.push("r.staff_name=?");
+      params.push(staff_name);
     }
 
     const whereClause =
@@ -115,7 +124,7 @@ const getById = async (req, res) => {
 };
 
 const getByStaff = async (req, res) => {
-  
+
   try {
     const { staffId } = req.params;
     const { status, year } = req.query;
@@ -177,7 +186,7 @@ const getPending = async (req, res) => {
 
 const create = async (req, res) => {
   try {
-    const { staff_id, request_type, leave_type, start_date, end_date, reason } =
+    const { staff_id, staff_name, request_type, leave_type, start_date, end_date, reason } =
       req.body;
 
     // Calculate days count
@@ -233,16 +242,18 @@ const create = async (req, res) => {
         });
       }
     }
-
+    const finalLeaveType =
+      request_type === "leave" ? leave_type : null;
     const [result] = await db.query(
       `INSERT INTO staff_requests (
-        staff_id, request_type, leave_type, start_date, end_date,
+        staff_id,staff_name, request_type, leave_type, start_date, end_date,
         days_count, reason, attachment, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?, 'pending')`,
       [
         staff_id,
+        staff_name,
         request_type,
-        leave_type,
+        finalLeaveType, // ✅ use fixed value
         start_date,
         end_date,
         days_count,
