@@ -34,16 +34,24 @@ const calculateHours = (clockIn, clockOut, breakStart, breakEnd) => {
 
 const getAll = async (req, res) => {
   try {
-    const { startDate, endDate, status, staffId, staffName, department } =
-      req.query;
+    const {
+      startDate,
+      endDate,
+      status,
+      staffId,
+      staffName,
+      department,
+      company_id,
+    } = req.query;
 
     let whereConditions = [];
     let params = [];
-
+    console.log(req.user);
+    // return
 
     if (req.user.role !== "admin") {
-      whereConditions.push("staff_id = ?");
-      params.push(req.user.staff_id);
+      whereConditions.push("t.staff_id = ?");
+      params.push(req.user.id);
     }
     if (endDate) {
       whereConditions.push("t.date = ?");
@@ -56,10 +64,10 @@ const getAll = async (req, res) => {
       params.push(status);
     }
 
-    if (staffId) {
-      whereConditions.push("t.staff_id = ?");
-      params.push(staffId);
-    }
+    // if (staffId) {
+    //   whereConditions.push("t.staff_id = ?");
+    //   params.push(staffId);
+    // }
     if (staffName) {
       whereConditions.push("t.staff_name = ?");
       params.push(staffName);
@@ -67,6 +75,10 @@ const getAll = async (req, res) => {
     if (department) {
       whereConditions.push("t.department = ?");
       params.push(department);
+    }
+    if (company_id) {
+      whereConditions.push("t.company_id = ?");
+      params.push(company_id);
     }
 
     const whereClause = "WHERE " + whereConditions.join(" AND ");
@@ -287,6 +299,7 @@ const create = async (req, res) => {
       break_start,
       break_end,
       notes,
+      company_id,
     } = req.body;
 
     // ✅ Required fields
@@ -377,7 +390,7 @@ const create = async (req, res) => {
         staff_id,staff_name, date, clock_in, clock_out,
         break_start, break_end,
         total_hours, regular_hours, overtime_hours, break_hours, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)`,
       [
         staff_id,
         staff_name,
@@ -391,6 +404,7 @@ const create = async (req, res) => {
         hours.overtime_hours,
         hours.break_hours,
         notes || null,
+        company_id,
       ],
     );
 
@@ -406,6 +420,7 @@ const create = async (req, res) => {
         break_end,
         ...hours,
         notes,
+        company_id,
       },
     });
   } catch (err) {
@@ -433,6 +448,7 @@ const createBulk = async (req, res) => {
       break_start,
       break_end,
       notes,
+      company_id,
     } = req.body;
 
     // ✅ Validate
@@ -559,6 +575,7 @@ const createBulkTimesheet = async (req, res) => {
       break_start,
       break_end,
       notes,
+      company_id,
     } = req.body;
 
     // ✅ Validate
@@ -642,6 +659,7 @@ const createBulkTimesheet = async (req, res) => {
           defaultHours.overtime_hours,
           defaultHours.break_hours,
           notes || null,
+          company_id,
         ]);
       }
     }
@@ -651,7 +669,7 @@ const createBulkTimesheet = async (req, res) => {
       `INSERT INTO timesheet (
         staff_id,staff_name,department, date, clock_in, clock_out,
         break_start, break_end,
-        total_hours, regular_hours, overtime_hours, break_hours, notes
+        total_hours, regular_hours, overtime_hours, break_hours, notes,company_id
       ) VALUES ?`,
       [insertValues],
     );

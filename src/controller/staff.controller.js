@@ -70,7 +70,7 @@ const getAll = async (req, res) => {
     // ✅ COUNT
     const [countResult] = await db.query(
       `SELECT COUNT(*) as total FROM staff ${whereClause}`,
-      params
+      params,
     );
 
     const total = countResult[0].total;
@@ -83,7 +83,7 @@ const getAll = async (req, res) => {
       
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`,
-      [...params, parseInt(limit), parseInt(offset)]
+      [...params, parseInt(limit), parseInt(offset)],
     );
 
     res.json({
@@ -125,6 +125,7 @@ const getById = async (req, res) => {
 
 const create = async (req, res) => {
   let image = null;
+
   try {
     const {
       first_name,
@@ -145,39 +146,48 @@ const create = async (req, res) => {
       emergency_contact_relationship,
       role,
       password,
-      company_id
+      company_id,
     } = req.body;
 
-    // Generate staff code
+    // ✅ hash password
+    // const hashedPassword = await bcrypt.hash(password, 10);
+
+    // ✅ generate staff code
     const staff_code = await generateStaffCode();
 
-    // Handle file upload
-    const profile_image = req.file ? req.file.filename : null;
-
+    // ✅ upload image to cloudinary
     if (req.file) {
       const fileBuffer = fs.readFileSync(req.file.path);
       const base64 = fileBuffer.toString("base64");
-      const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
-      const uploadResult = await cloudinary.uploader.upload(dataURI, {
-        folder: "staffs",
-        transformation: [
-          { width: 800, crop: "limit" },
-          { quality: "auto" },
-          { fetch_format: "auto" },
-        ],
-      });
+      const uploadResult = await cloudinary.uploader.upload(
+        `data:${req.file.mimetype};base64,${base64}`,
+        {
+          folder: "staffs",
+          transformation: [
+            { width: 800, crop: "limit" },
+            { quality: "auto" },
+            { fetch_format: "auto" },
+          ],
+        },
+      );
 
       image = uploadResult.secure_url;
+
+      // remove local file
+      fs.unlinkSync(req.file.path);
     }
+
+    // ✅ INSERT (FIXED)
     const [result] = await db.query(
       `INSERT INTO staff (
-        staff_code, first_name, last_name, gender, date_of_birth,
-        phone, email, address, profile_image, position, department,
-        employment_type, hire_date, base_salary, salary_type,
-        emergency_contact_name, emergency_contact_phone, 
-        emergency_contact_relationship,role,password, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?, 'active')`,
+      staff_code, first_name, last_name, gender, date_of_birth,
+      phone, email, address, profile_image, position, department,
+      employment_type, hire_date, base_salary, salary_type,
+      emergency_contact_name, emergency_contact_phone, 
+      emergency_contact_relationship, role, password, company_id, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      //                                                                       ^ added this ?
       [
         staff_code,
         first_name,
@@ -187,7 +197,6 @@ const create = async (req, res) => {
         phone,
         email,
         address,
-        // profile_image,
         image,
         position,
         department,
@@ -195,14 +204,16 @@ const create = async (req, res) => {
         hire_date,
         base_salary,
         salary_type,
-        emergency_contact_name,
-        emergency_contact_phone,
-        emergency_contact_relationship,
-        role, password, company_id
+        emergency_contact_name || null,
+        emergency_contact_phone || null,
+        emergency_contact_relationship || null,
+        role,
+        password,
+        company_id, // ← this now has a matching ?
       ],
     );
 
-    // Initialize leave balance for the current year
+    // ✅ create leave balance
     const currentYear = new Date().getFullYear();
     await db.query(`INSERT INTO leave_balance (staff_id, year) VALUES (?, ?)`, [
       result.insertId,
@@ -216,9 +227,11 @@ const create = async (req, res) => {
     });
   } catch (err) {
     console.error("Create staff error:", err);
-    res
-      .status(500)
-      .json({ error: "Failed to create staff", details: err.message });
+
+    res.status(500).json({
+      error: "Failed to create staff",
+      details: err.message,
+    });
   }
 };
 
@@ -249,7 +262,7 @@ const update = async (req, res) => {
     emergency_contact_phone,
     emergency_contact_relationship,
     role,
-    password
+    password,
   } = req.body;
 
   try {
@@ -563,7 +576,13 @@ const createDepartment = async (req, res) => {
     const [result] = await db.query(
       `INSERT INTO departments (name, description, manager_id,company_id,status)
        VALUES (?, ?, ?,?,?)`,
-      [name, description || null, manager_id || null, company_id || null, "active"],
+      [
+        name,
+        description || null,
+        manager_id || null,
+        company_id || null,
+        "active",
+      ],
     );
 
     res.status(201).json({
@@ -590,7 +609,6 @@ const updateDepartment = async (req, res) => {
     if (!company_id) {
       return res.status(400).json({ error: "Company Id  is required" });
     }
-
 
     // ✅ check exists
     const [existing] = await db.query(
