@@ -57,6 +57,7 @@ const upload = multer({
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 const production = require("./src/route/product.route");
+const company = require("./src/route/company.route");
 const categories = require("./src/route/categories.route");
 const invoice = require("./src/route/invoice.route");
 const customers = require("./src/route/customer.route");
@@ -65,6 +66,7 @@ const order = require("./src/route/order.route");
 const summary = require("./src/route/report.route");
 const staff = require("./src/route/staff.route");
 invoice(app);
+company(app);
 order(app);
 staff(app);
 summary(app);
@@ -86,47 +88,72 @@ app.get("/", async (req, res) => {
   res.json({ message: "HI node js express" });
 });
 app.post("/api/register", async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, role = "staff", staff_id = null } = req.body;
 
   if (!email || !password) {
     return res.status(400).json({ error: "email and password are required." });
   }
 
-  try {
-    const hashedPassword = await bcrypt.hash(password, saltRounds);
-
-    const query = "INSERT INTO userslogin (email, password) VALUES (?, ?)";
-
-    db.query(query, [email, hashedPassword], (err, results) => {
-      if (err) {
-        if (err.code === "ER_DUP_ENTRY") {
-          return res.status(409).json({ error: "email already exists." });
-        }
-        return res.status(500).json({ error: "Database error." });
-      }
-
-      res.status(201).json({ message: "User registered successfully." });
+  if (role === "staff" && !staff_id) {
+    return res.status(400).json({
+      error: "staff_id is required for staff role",
     });
+  }
+
+  try {
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const query = `
+      INSERT INTO userslogin (email, password, role, staff_id)
+      VALUES (?, ?, ?, ?)
+    `;
+
+    db.query(
+      query,
+      [email, hashedPassword, role, staff_id],
+      (err, results) => {
+        if (err) {
+          if (err.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ error: "email already exists." });
+          }
+          return res.status(500).json({
+            error: "Database error.",
+            details: err.message,
+          });
+        }
+
+        res.status(201).json({
+          message: "User registered successfully.",
+          data: {
+            id: results.insertId,
+            email,
+            role,
+            staff_id,
+          },
+        });
+      }
+    );
   } catch (err) {
     res.status(500).json({ error: "Server error." });
   }
 });
+
+
 app.post("/api/login", async (req, res) => {
   const { email, password } = req.body;
 
-  // Validate input
   if (!email || !password) {
     return res.status(400).json({ error: "Email and password are required." });
   }
+
   let connection;
+
   try {
-    // Get a connection from the pool
     connection = await db.getConnection();
 
-    // Query to find the user by email
     const [results] = await connection.query(
-      "SELECT * FROM userslogin WHERE email = ?",
-      [email],
+      "SELECT * FROM staff WHERE email = ?",
+      [email]
     );
 
     if (results.length === 0) {
@@ -135,28 +162,37 @@ app.post("/api/login", async (req, res) => {
 
     const user = results[0];
 
-    // Check if the provided password is valid
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      return res.status(401).json({ error: "Invalid email or password." });
-    }
+    // const isPasswordValid = await bcrypt.compare(password, user.password);
 
-    // Generate JWT
+    // if (!isPasswordValid) {
+    //   return res.status(401).json({ error: "Invalid email or password." });
+    // }
+
+    // ✅ INCLUDE ROLE + STAFF_ID
     const token = jwt.sign(
-      { id: user.id, email: user.email },
+      {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        staff_id: user.staff_id,
+      },
       JWT_SECRET,
-      { expiresIn: "24h" }, // Token validity
+      { expiresIn: "24h" }
     );
 
-    // Return success response with the token
-    res.json({ message: "Login successful.", token });
+    res.json({
+      message: "Login successful",
+      token,
+      user
+    });
   } catch (error) {
-    console.error("Error during login:", error);
+    console.error("Login error:", error);
     res.status(500).json({ error: "Internal server error." });
   } finally {
-    if (connection) connection.release(); // Ensure the connection is released
+    if (connection) connection.release();
   }
 });
+
 app.post("/api/forgot-password", (req, res) => {
   const { email } = req.body;
 

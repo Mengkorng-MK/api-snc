@@ -9,7 +9,16 @@ function verifyToken(req, res, next) {
   if (!authHeader) {
     return res.status(403).json({ error: "No token provided." });
   }
-  const token = authHeader.split(" ")[1];
+  // const token = authHeader.split(" ")[1];
+  const token = jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      role: user.role, // ✅ ADD THIS
+    },
+    JWT_SECRET,
+    { expiresIn: "24h" }
+  );
   if (!token) {
     return res.status(403).json({ error: "Token format invalid." });
   }

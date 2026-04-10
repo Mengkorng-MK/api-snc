@@ -40,13 +40,11 @@ const getAll = async (req, res) => {
     let whereConditions = [];
     let params = [];
 
-    // ✅ 1. Default to TODAY if no date filter
-    // if (startDate || endDate) {
-    //   whereConditions.push("t.date BETWEEN ? AND ?");
-    //   params.push(startDate, endDate);
-    // } else {
-    //   whereConditions.push("DATE(t.date) = CURDATE()");
-    // }
+
+    if (req.user.role !== "admin") {
+      whereConditions.push("staff_id = ?");
+      params.push(req.user.staff_id);
+    }
     if (endDate) {
       whereConditions.push("t.date = ?");
       params.push(endDate);
@@ -541,6 +539,13 @@ const createBulk = async (req, res) => {
 // File: controllers/timesheetController.js
 
 const createBulkTimesheet = async (req, res) => {
+  if (req.user.role !== "admin") {
+    return res.status(500).json({
+      error: "warning",
+      message: "You don't have permission for create timesheet ",
+    });
+  }
+
   let connection;
 
   try {

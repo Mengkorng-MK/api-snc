@@ -20,6 +20,7 @@ const generateStaffCode = async () => {
 const getAll = async (req, res) => {
   try {
     const {
+      company_id,
       status,
       department,
       position,
@@ -31,9 +32,19 @@ const getAll = async (req, res) => {
     let whereConditions = [];
     let params = [];
 
+    // ✅ ROLE FILTER
+    if (req.user.role !== "admin") {
+      whereConditions.push("id = ?");
+      params.push(req.user.id);
+    }
+
     if (status) {
       whereConditions.push("status = ?");
       params.push(status);
+    }
+    if (company_id) {
+      whereConditions.push("company_id = ?");
+      params.push(company_id);
     }
 
     if (department) {
@@ -45,9 +56,10 @@ const getAll = async (req, res) => {
       whereConditions.push("position = ?");
       params.push(position);
     }
+
     if (search) {
-      whereConditions.push("first_name = ?");
-      params.push(search);
+      whereConditions.push("first_name LIKE ?");
+      params.push(`%${search}%`);
     }
 
     const whereClause =
@@ -55,22 +67,23 @@ const getAll = async (req, res) => {
         ? "WHERE " + whereConditions.join(" AND ")
         : "";
 
-    // Get total count
+    // ✅ COUNT
     const [countResult] = await db.query(
       `SELECT COUNT(*) as total FROM staff ${whereClause}`,
-      params,
+      params
     );
 
     const total = countResult[0].total;
     const offset = (page - 1) * limit;
 
-    // Get paginated data
+    // ✅ DATA
     const [rows] = await db.query(
-      `SELECT * FROM staff 
+      `SELECT * FROM staff
        ${whereClause}
+      
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`,
-      [...params, parseInt(limit), parseInt(offset)],
+      [...params, parseInt(limit), parseInt(offset)]
     );
 
     res.json({
@@ -83,10 +96,11 @@ const getAll = async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("Get all staff error:", err);
-    res
-      .status(500)
-      .json({ error: "Failed to fetch staff", details: err.message });
+    console.error("Get staff error:", err);
+    res.status(500).json({
+      error: "Failed to fetch staff",
+      details: err.message,
+    });
   }
 };
 
@@ -129,6 +143,9 @@ const create = async (req, res) => {
       emergency_contact_name,
       emergency_contact_phone,
       emergency_contact_relationship,
+      role,
+      password,
+      company_id
     } = req.body;
 
     // Generate staff code
@@ -159,8 +176,8 @@ const create = async (req, res) => {
         phone, email, address, profile_image, position, department,
         employment_type, hire_date, base_salary, salary_type,
         emergency_contact_name, emergency_contact_phone, 
-        emergency_contact_relationship, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+        emergency_contact_relationship,role,password, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?, 'active')`,
       [
         staff_code,
         first_name,
@@ -181,6 +198,7 @@ const create = async (req, res) => {
         emergency_contact_name,
         emergency_contact_phone,
         emergency_contact_relationship,
+        role, password, company_id
       ],
     );
 
@@ -205,6 +223,12 @@ const create = async (req, res) => {
 };
 
 const update = async (req, res) => {
+  if (req.user.role !== "admin") {
+    return res.status(500).json({
+      error: "warning",
+      message: "You don't have permission for update staff ",
+    });
+  }
   let newImage = null;
   let connection;
   const {
@@ -224,6 +248,8 @@ const update = async (req, res) => {
     emergency_contact_name,
     emergency_contact_phone,
     emergency_contact_relationship,
+    role,
+    password
   } = req.body;
 
   try {
@@ -355,6 +381,14 @@ const update = async (req, res) => {
       updateFields.push("emergency_contact_relationship = ?");
       params.push(emergency_contact_relationship);
     }
+    if (role !== undefined) {
+      updateFields.push("role = ?");
+      params.push(role);
+    }
+    if (password !== undefined) {
+      updateFields.push("password = ?");
+      params.push(password);
+    }
 
     if (updateFields.length === 0) {
       return res.status(400).json({ error: "No fields to update" });
@@ -382,6 +416,13 @@ const update = async (req, res) => {
 
 const deleteStaff = async (req, res) => {
   try {
+    if (req.user.role !== "admin") {
+      return res.status(500).json({
+        error: "warning",
+        message: "You don't have permission for delete staff ",
+      });
+    }
+
     const { id } = req.params;
     let connection;
 
@@ -490,8 +531,11 @@ const getDepartments2 = async (req, res) => {
 };
 const getDepartments = async (req, res) => {
   try {
+    const { company_id } = req.params;
+
     const [rows] = await db.query(
-      "SELECT id, name, description, manager_id FROM departments ORDER BY name",
+      "SELECT id, name, description, manager_id FROM departments where company_id =? ORDER BY name",
+      [company_id],
     );
 
     res.json(rows); // ✅ return full data
@@ -505,18 +549,21 @@ const getDepartments = async (req, res) => {
 };
 const createDepartment = async (req, res) => {
   try {
-    const { name, description, manager_id } = req.body;
+    const { name, description, manager_id, company_id } = req.body;
 
     // ✅ validation
     if (!name) {
       return res.status(400).json({ error: "Department name is required" });
     }
+    if (!company_id) {
+      return res.status(400).json({ error: "Company Id is required" });
+    }
 
     // ✅ insert into DB
     const [result] = await db.query(
-      `INSERT INTO departments (name, description, manager_id,status)
-       VALUES (?, ?, ?,?)`,
-      [name, description || null, manager_id || null, "active"],
+      `INSERT INTO departments (name, description, manager_id,company_id,status)
+       VALUES (?, ?, ?,?,?)`,
+      [name, description || null, manager_id || null, company_id || null, "active"],
     );
 
     res.status(201).json({
@@ -534,12 +581,16 @@ const createDepartment = async (req, res) => {
 const updateDepartment = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, description, manager_id } = req.body;
+    const { name, description, manager_id, company_id } = req.body;
 
     // ✅ validation
     if (!name) {
       return res.status(400).json({ error: "Department name is required" });
     }
+    if (!company_id) {
+      return res.status(400).json({ error: "Company Id  is required" });
+    }
+
 
     // ✅ check exists
     const [existing] = await db.query(
@@ -556,7 +607,7 @@ const updateDepartment = async (req, res) => {
       `UPDATE departments 
        SET name = ?, description = ?, manager_id = ?
        WHERE id = ?`,
-      [name, description || null, manager_id || null, id],
+      [name, description || null, manager_id || null, id, company_id || null],
     );
 
     res.json({ message: "Department updated successfully" });

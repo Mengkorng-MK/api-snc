@@ -15,7 +15,10 @@ const getAll = async (req, res) => {
 
     let whereConditions = [];
     let params = [];
-
+    if (req.user.role !== "admin") {
+      whereConditions.push("staff_id = ?");
+      params.push(req.user.staff_id);
+    }
     if (status) {
       whereConditions.push("r.status = ?");
       params.push(status);
