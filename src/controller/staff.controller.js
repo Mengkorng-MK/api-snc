@@ -286,15 +286,11 @@ const update = async (req, res) => {
 
     // 2️⃣ Upload new image to Cloudinary (if exists)
     if (req.file) {
-      // const base64 = req.file.buffer.toString("base64");
-      // const dataURI = `data:${req.file.mimetype};base64,${base64}`;
-
-      const fileBuffer = fs.readFileSync(req.file.path);
-      const base64 = fileBuffer.toString("base64");
+      const base64 = req.file.buffer.toString("base64");
       const dataURI = `data:${req.file.mimetype};base64,${base64}`;
 
       const uploadResult = await cloudinary.uploader.upload(dataURI, {
-        folder: "staffs",
+        folder: "staff",
         transformation: [
           { width: 800, crop: "limit" },
           { quality: "auto" },
@@ -315,7 +311,6 @@ const update = async (req, res) => {
         await cloudinary.uploader.destroy(publicId);
       }
     }
-
     // Handle file upload
     const profile_image = req.file ? req.file.filename : undefined;
 
