@@ -55,6 +55,8 @@ const createCompany = async (req, res) => {
     res.status(201).json({
       message: "Company created successfully",
       id: result.insertId,
+      company_name,
+      image
     });
   } catch (err) {
     res.status(500).json({

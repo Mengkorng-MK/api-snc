@@ -2,6 +2,8 @@
 const db = require("../util/db");
 
 const getAll = async (req, res) => {
+  console.log(req.user);
+
   try {
     const {
       status,
@@ -9,15 +11,17 @@ const getAll = async (req, res) => {
       start_date,
       endDate,
       staff_name,
+      company_id,
       page = 1,
       limit = 10,
+
     } = req.query;
 
     let whereConditions = [];
     let params = [];
     if (req.user.role !== "admin") {
       whereConditions.push("staff_id = ?");
-      params.push(req.user.staff_id);
+      params.push(req.user.id);
     }
     if (status) {
       whereConditions.push("r.status = ?");
@@ -41,7 +45,10 @@ const getAll = async (req, res) => {
       whereConditions.push("r.staff_name=?");
       params.push(staff_name);
     }
-
+    if (company_id) {
+      whereConditions.push("r.company_id = ?");
+      params.push(company_id);
+    }
     const whereClause =
       whereConditions.length > 0
         ? "WHERE " + whereConditions.join(" AND ")
@@ -189,7 +196,7 @@ const getPending = async (req, res) => {
 
 const create = async (req, res) => {
   try {
-    const { staff_id, staff_name, request_type, leave_type, start_date, end_date, reason } =
+    const { staff_id, staff_name, request_type, leave_type, start_date, end_date, reason, company_id } =
       req.body;
 
     // Calculate days count
@@ -249,20 +256,30 @@ const create = async (req, res) => {
       request_type === "leave" ? leave_type : null;
     const [result] = await db.query(
       `INSERT INTO staff_requests (
-        staff_id,staff_name, request_type, leave_type, start_date, end_date,
-        days_count, reason, attachment, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?, 'pending')`,
+    staff_id,
+    staff_name,
+    request_type,
+    leave_type,
+    start_date,
+    end_date,
+    days_count,
+    reason,
+    attachment,
+    status,
+    company_id
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
       [
         staff_id,
         staff_name,
         request_type,
-        finalLeaveType, // ✅ use fixed value
+        finalLeaveType,
         start_date,
         end_date,
         days_count,
         reason,
         attachment,
-      ],
+        company_id, // ✅ now correctly mapped
+      ]
     );
 
     res.status(201).json({

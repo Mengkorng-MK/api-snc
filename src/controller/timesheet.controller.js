@@ -1,4 +1,3 @@
-// controller/timesheet.controller.js
 const db = require("../util/db");
 
 const calculateHours = (clockIn, clockOut, breakStart, breakEnd) => {
@@ -43,11 +42,8 @@ const getAll = async (req, res) => {
       department,
       company_id,
     } = req.query;
-
     let whereConditions = [];
     let params = [];
-    console.log(req.user);
-    // return
 
     if (req.user.role !== "admin") {
       whereConditions.push("t.staff_id = ?");
