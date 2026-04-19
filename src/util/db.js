@@ -1,9 +1,7 @@
-
 const mysql = require("mysql2/promise");
 const dotenv = require("dotenv");
 dotenv.config();
 const db = mysql.createPool({
-
   host: process.env.DB_HOST,
   port: process.env.DB_PORT,
   user: process.env.DB_USER,
@@ -11,7 +9,7 @@ const db = mysql.createPool({
   database: process.env.DB_NAME,
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
 });
 
 async function testConnection() {
@@ -21,7 +19,7 @@ async function testConnection() {
     console.log("Connected to MySQL database.");
   } catch (err) {
     console.error("Database connection error:", err);
-    process.exit(1);
+    // process.exit(1);
   } finally {
     if (connection) {
       connection.release();

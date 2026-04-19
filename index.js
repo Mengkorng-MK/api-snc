@@ -27,7 +27,7 @@ const JWT_SECRET = process.env.JWT_SECRET;
 const saltRounds = 10;
 const path = require("path");
 const axios = require("axios");
-const cloudinary = require('./cloudinary');
+const cloudinary = require("./cloudinary");
 
 // Multer storage config
 const storage = multer.diskStorage({
@@ -108,36 +108,31 @@ app.post("/api/register", async (req, res) => {
       VALUES (?, ?, ?, ?)
     `;
 
-    db.query(
-      query,
-      [email, hashedPassword, role, staff_id],
-      (err, results) => {
-        if (err) {
-          if (err.code === "ER_DUP_ENTRY") {
-            return res.status(409).json({ error: "email already exists." });
-          }
-          return res.status(500).json({
-            error: "Database error.",
-            details: err.message,
-          });
+    db.query(query, [email, hashedPassword, role, staff_id], (err, results) => {
+      if (err) {
+        if (err.code === "ER_DUP_ENTRY") {
+          return res.status(409).json({ error: "email already exists." });
         }
-
-        res.status(201).json({
-          message: "User registered successfully.",
-          data: {
-            id: results.insertId,
-            email,
-            role,
-            staff_id,
-          },
+        return res.status(500).json({
+          error: "Database error.",
+          details: err.message,
         });
       }
-    );
+
+      res.status(201).json({
+        message: "User registered successfully.",
+        data: {
+          id: results.insertId,
+          email,
+          role,
+          staff_id,
+        },
+      });
+    });
   } catch (err) {
     res.status(500).json({ error: "Server error." });
   }
 });
-
 
 app.post("/api/login", async (req, res) => {
   const { email, password } = req.body;
@@ -153,7 +148,7 @@ app.post("/api/login", async (req, res) => {
 
     const [results] = await connection.query(
       "SELECT * FROM staff WHERE email = ?",
-      [email]
+      [email],
     );
 
     if (results.length === 0) {
@@ -177,13 +172,13 @@ app.post("/api/login", async (req, res) => {
         staff_id: user.staff_id,
       },
       JWT_SECRET,
-      { expiresIn: "24h" }
+      { expiresIn: "24h" },
     );
 
     res.json({
       message: "Login successful",
       token,
-      user
+      user,
     });
   } catch (error) {
     console.error("Login error:", error);
@@ -512,7 +507,6 @@ app.post("/api/upload-images", upload.array("images", 10), async (req, res) => {
   }
 });
 
-
 /* ---------------- TELEGRAM HELPERS ---------------- */
 
 const TELEGRAM_API = `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}`;
@@ -674,12 +668,12 @@ cron.schedule("59 23 * * *", async () => {
 
 // ✅ ONLY for local
 // if (process.env.NODE_ENV !== "production") {
-app.listen(3002, () => {
-  console.log("Server running on http://localhost:3002");
-});
+// app.listen(3002, () => {
+//   console.log("Server running on http://localhost:3002");
+// });
+module.exports = app;
 // }
 
 // ✅ REQUIRED for Vercel
 // export default serverless(app);
 // module.exports = serverless(app);
-
